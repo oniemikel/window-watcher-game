@@ -18,6 +18,7 @@
 
   <!-- 画面フィルター＆ホラー演出 -->
   <div id="thermo-overlay" class="hidden"></div>
+  <div id="blackout-overlay" class="hidden"></div>
   <div id="terror-vignette"></div>
   <div id="glass-crack" class="hidden"></div>
   <div id="flash-overlay"></div>
@@ -28,16 +29,20 @@
     <!-- 左上：ステータス数値 -->
     <div class="hud-top">
       <div class="stat-box">
-        <span class="label">SHIFT TIME</span>
-        <span id="hud-timer" class="value">75.0</span>
+        <span class="label">SHIFT</span>
+        <span id="hud-shift" class="value accent-cyan">NIGHT 1</span>
       </div>
       <div class="stat-box">
-        <span class="label">ELIMINATED</span>
-        <span id="hud-kills" class="value accent-cyan">0</span>
+        <span class="label">TIME LEFT</span>
+        <span id="hud-timer" class="value">75.0</span>
       </div>
       <div class="stat-box">
         <span class="label">SCORE</span>
         <span id="hud-score" class="value">0</span>
+      </div>
+      <div id="combo-box" class="stat-box hidden">
+        <span class="label">COMBO</span>
+        <span id="hud-combo" class="value accent-gold">0 (x1.0)</span>
       </div>
       <div id="mistakes-box" class="stat-box">
         <span class="label">MISTAKES</span>
@@ -53,14 +58,29 @@
       <div id="feed-log"></div>
     </div>
 
-    <!-- 下部：ツール＆サーモゲージ -->
+    <!-- 下部：ツール（残弾ピップ付き）＆サーモゲージ -->
     <div class="hud-bottom">
       <div class="tool-dock">
         <div id="tool-drop" class="tool-slot active">
-          <span class="key">[1]</span> 落下物 (DROP)
+          <div class="tool-title">
+            <span class="key">[1]</span> 落下物 (DROP)
+          </div>
+          <div class="ammo-row">
+            <div id="ammo-pips" class="ammo-pips">
+              <span class="pip ready"></span>
+              <span class="pip ready"></span>
+              <span class="pip ready"></span>
+            </div>
+            <div class="ammo-track">
+              <div id="ammo-bar"></div>
+            </div>
+          </div>
         </div>
         <div id="tool-pebble" class="tool-slot">
-          <span class="key">[2]</span> 小石誘導 (LURE)
+          <div class="tool-title">
+            <span class="key">[2]</span> 小石誘導 (LURE)
+          </div>
+          <div class="tool-sub">音で反応・視線をテスト</div>
         </div>
       </div>
 
@@ -83,11 +103,11 @@
   <!-- タイトル・リザルト画面 -->
   <div id="overlay">
     <div class="panel">
-      <div class="tag">OBSERVATION POST // 14F</div>
+      <div id="overlay-tag" class="tag">OBSERVATION POST // 14F</div>
       <h1 id="overlay-title">WINDOW WATCHER</h1>
       <p id="overlay-desc">
         深夜の大通りに紛れ込んだ「人間ではない何か」を見極め、頭上から始末せよ。<br />
-        視線に気づかれ、壁を登りきられると終わりだ。
+        落下物は<strong>最大3発のストック制</strong>。ミスなく連続始末して高ランクを狙え。
       </p>
       <div id="overlay-stats"></div>
       <button id="start-btn">監視を開始する</button>

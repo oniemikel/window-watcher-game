@@ -19,21 +19,36 @@ const hud = new HUD();
 
 const state = {
   running: false,
+  shiftLevel: 1,
   timeLeft: CONFIG.SHIFT_DURATION,
   score: 0,
   kills: 0,
   escaped: 0,
   mistakes: 0,
   maxMistakes: CONFIG.MAX_MISTAKES,
+  combo: 0,
+  maxCombo: 0,
+
+  ammo: CONFIG.MAX_AMMO,
+  ammoTimer: 0,
+  ammoChargeRatio: 0,
+
   tool: "DROP",
   thermoEnergy: 100,
   thermoHeld: false,
   thermoActive: false,
   thermoOverheated: false,
   isZooming: false,
+
   spawnTimer: 0,
   pebbleCooldown: 0,
   hitstopTimer: 0,
+
+  blackoutTriggered: false,
+  blackoutActive: false,
+  blackoutTimer: 0,
+  rushTriggered: false,
+
   tempGuideText: "",
   tempGuideLevel: "normal",
   tempGuideTimer: 0,
@@ -51,7 +66,7 @@ function handleGazeDetected() {
   sound.playGazeStinger();
   hud.pushFeed(
     "⚠ 緊急事態：異変がこちらに気づいた！赤いマーカー地点に落下物を落とせ！",
-    true,
+    "warn",
   );
 }
 
@@ -68,28 +83,48 @@ const traps = new TrapManager(gameScene.scene, sound, (impactPoint) => {
   const { anomaliesHit, civiliansHit } = pedestrians.checkImpact(impactPoint);
   pedestrians.triggerPanic(impactPoint, handleGazeDetected);
 
-  // リアル着弾エフェクト（瞬間閃光・砂煙・火花・ひび割れ・衝撃波）
   effects.spawnImpactExplosion(impactPoint, anomaliesHit.length > 0);
 
   sound.playImpact(anomaliesHit.length > 0, civiliansHit.length > 0);
-  gameScene.triggerShake(anomaliesHit.length > 0 ? 0.52 : 0.25, 0.24);
+  gameScene.triggerShake(anomaliesHit.length > 0 ? 0.55 : 0.25, 0.24);
   hud.triggerFlash();
   state.hitstopTimer = CONFIG.HITSTOP_DURATION;
 
+  // 同時複数撃破（マルチキル）ボーナス
+  if (anomaliesHit.length >= 2) {
+    const bonus = CONFIG.SCORE_MULTI_KILL_BONUS * (anomaliesHit.length - 1);
+    state.score += bonus;
+    hud.pushFeed(
+      `★ DOUBLE KILL! ${anomaliesHit.length}体同時始末ボーナス (+${bonus})`,
+      "gold",
+    );
+  }
+
   anomaliesHit.forEach((anomaly) => {
     state.kills += 1;
-    state.score += CONFIG.SCORE_ANOMALY;
+    state.combo += 1;
+    state.maxCombo = Math.max(state.maxCombo, state.combo);
+
+    const multiplier = 1 + (state.combo - 1) * CONFIG.COMBO_STEP;
+    const gained = Math.round(CONFIG.SCORE_ANOMALY * multiplier);
+    state.score += gained;
+
+    const comboTag =
+      state.combo >= 2
+        ? ` [${state.combo} COMBO x${multiplier.toFixed(2)}]`
+        : "";
     hud.pushFeed(
-      `始末成功【${anomaly.name}】— ${anomaly.detail} (+${CONFIG.SCORE_ANOMALY})`,
+      `始末成功【${anomaly.name}】— ${anomaly.detail} (+${gained})${comboTag}`,
     );
   });
 
   civiliansHit.forEach(() => {
     state.mistakes += 1;
+    state.combo = 0;
     state.score = Math.max(0, state.score + CONFIG.SCORE_CIVILIAN_PENALTY);
     hud.pushFeed(
-      `警告: 一般人を巻き込みました (${state.mistakes}/${CONFIG.MAX_MISTAKES})`,
-      true,
+      `警告: 一般人を巻き込みました！コンボ消滅 (${state.mistakes}/${CONFIG.MAX_MISTAKES})`,
+      "warn",
     );
   });
 
@@ -109,20 +144,33 @@ function startShift() {
   traps.reset();
   effects.reset();
   gameScene.setClimberTarget(null);
+  gameScene.setBlackout(false);
 
   glassCrack.classList.add("hidden");
   terrorVignette.style.opacity = "0";
 
   state.running = true;
   state.timeLeft = CONFIG.SHIFT_DURATION;
-  state.score = 0;
   state.kills = 0;
   state.escaped = 0;
   state.mistakes = 0;
+  state.combo = 0;
+  state.maxCombo = 0;
+
+  state.ammo = CONFIG.MAX_AMMO;
+  state.ammoTimer = 0;
+  state.ammoChargeRatio = 0;
+
   state.thermoEnergy = 100;
   state.thermoOverheated = false;
   state.spawnTimer = 0.2;
   state.tempGuideTimer = 0;
+
+  state.blackoutTriggered = false;
+  state.blackoutActive = false;
+  state.blackoutTimer = 0;
+  state.rushTriggered = false;
+
   setTool("DROP");
 
   pedestrians.spawn(false);
@@ -130,32 +178,66 @@ function startShift() {
   pedestrians.spawn(true);
 
   hud.hideOverlay();
-  hud.pushFeed("監視シフト開始 // 歩行者の違和感を見極めて始末せよ");
+  hud.pushFeed(
+    `NIGHT ${state.shiftLevel} 監視開始 // 一般人に接触して感染させる擬態者に注意せよ`,
+  );
+}
+
+function calculateRank() {
+  if (
+    state.mistakes === 0 &&
+    state.kills >= 9 + state.shiftLevel &&
+    state.escaped <= 2
+  )
+    return "S";
+  if (state.mistakes <= 1 && state.kills >= 6 + state.shiftLevel) return "A";
+  if (state.kills >= 4) return "B";
+  return "C";
 }
 
 function endShift(reason) {
   state.running = false;
   state.thermoActive = false;
+  state.blackoutActive = false;
   state.isZooming = false;
   terrorVignette.style.opacity = "0";
+  gameScene.setBlackout(false);
   gameScene.setClimberTarget(null);
 
-  let title = "SHIFT COMPLETE";
-  let desc = "深夜の監視シフトを無事に完了しました。";
+  if (reason === "COMPLETE") {
+    const rank = calculateRank();
+    const completedNight = state.shiftLevel;
+    state.shiftLevel += 1;
 
-  if (reason === "MISTAKES") {
-    title = "TERMINATED";
-    desc = "一般人への被害が許容限界を超えたため、任務は強制終了されました。";
-  } else if (reason === "BREACHED") {
+    const stats = `
+      <div class="rank-badge">RANK ${rank}</div><br/>
+      異変始末数: <strong>${state.kills} 体</strong> ／ 最大コンボ: <strong>${state.maxCombo}</strong><br/>
+      見逃し: <strong>${state.escaped} 体</strong> ／ 誤射: <strong>${state.mistakes} 回</strong><br/>
+      累計スコア: <strong>${state.score}</strong>
+    `;
+    hud.showOverlay(
+      `NIGHT ${completedNight} CLEAR`,
+      `深夜の監視シフトを生き延びた。次の夜はさらに異変の密度が増す。`,
+      stats,
+      `NIGHT ${state.shiftLevel} へ進む`,
+    );
+    return;
+  }
+
+  let title = "TERMINATED";
+  let desc = "一般人への被害が許容限界を超えたため、任務は強制終了されました。";
+  if (reason === "BREACHED") {
     title = "WINDOW BREACHED";
     desc = "「何か」が外壁をよじ登り、監視窓のガラスが突き破られました。";
   }
 
   const stats = `
-    異変始末数: <strong>${state.kills} 体</strong> ／ 見逃し: <strong>${state.escaped} 体</strong><br/>
-    誤射回数: <strong>${state.mistakes} 回</strong> ／ 最終スコア: <strong>${state.score}</strong>
+    到達シフト: <strong>NIGHT ${state.shiftLevel}</strong> ／ 異変始末数: <strong>${state.kills} 体</strong><br/>
+    最大コンボ: <strong>${state.maxCombo}</strong> ／ 最終スコア: <strong>${state.score}</strong>
   `;
-  hud.showOverlay(title, desc, stats, "次のシフトへ");
+  state.shiftLevel = 1;
+  state.score = 0;
+  hud.showOverlay(title, desc, stats, "NIGHT 1 からやり直す");
 }
 
 window.addEventListener("mousemove", (e) => {
@@ -174,6 +256,15 @@ window.addEventListener("mousedown", (e) => {
     if (!point) return;
 
     if (state.tool === "DROP") {
+      if (state.ammo <= 0) {
+        showTemporaryGuide(
+          "⏳ 落下物リロード中！ストックが回復するまで待て（[2]小石で足止め可能）",
+          "alert",
+          1.6,
+        );
+        return;
+      }
+      state.ammo -= 1;
       traps.dropAt(point);
     } else if (state.tool === "PEBBLE" && state.pebbleCooldown <= 0) {
       state.pebbleCooldown = CONFIG.PEBBLE_COOLDOWN;
@@ -239,6 +330,54 @@ function animate(now) {
       return;
     }
 
+    // 1. 落下物ストックのリチャージ
+    if (state.ammo < CONFIG.MAX_AMMO) {
+      state.ammoTimer += dt;
+      state.ammoChargeRatio = Math.min(
+        1,
+        state.ammoTimer / CONFIG.AMMO_RECHARGE_TIME,
+      );
+      if (state.ammoTimer >= CONFIG.AMMO_RECHARGE_TIME) {
+        state.ammo += 1;
+        state.ammoTimer = 0;
+        state.ammoChargeRatio = 0;
+      }
+    } else {
+      state.ammoTimer = 0;
+      state.ammoChargeRatio = 0;
+    }
+
+    // 2. 突発イベント（残り46秒付近で街灯停電・残り22秒付近で通行ラッシュ）
+    if (!state.blackoutTriggered && state.timeLeft <= 46) {
+      state.blackoutTriggered = true;
+      state.blackoutActive = true;
+      state.blackoutTimer = 7.5;
+      gameScene.setBlackout(true);
+      sound.playThermo(false);
+      hud.pushFeed(
+        "⚡ 突発イベント：街灯がショートして停電！暗闇の中でサーモと影を見極めろ！",
+        "warn",
+      );
+    }
+
+    if (state.blackoutActive) {
+      state.blackoutTimer -= dt;
+      if (state.blackoutTimer <= 0) {
+        state.blackoutActive = false;
+        gameScene.setBlackout(false);
+        hud.pushFeed("💡 街灯の電力が復旧しました");
+      }
+    }
+
+    if (!state.rushTriggered && state.timeLeft <= 22) {
+      state.rushTriggered = true;
+      hud.pushFeed(
+        "👥 深夜の通行ラッシュ発生！群衆に紛れた異変を見逃すな！",
+        "gold",
+      );
+    }
+
+    // 3. サーモレンズ管理
     const prevThermo = state.thermoActive;
     if (state.thermoHeld && !state.thermoOverheated && state.thermoEnergy > 0) {
       state.thermoActive = true;
@@ -264,10 +403,18 @@ function animate(now) {
       sound.playThermo(state.thermoActive);
     }
 
+    // 4. シフト難易度＆ラッシュに応じたスポーン制御
+    const difficultyBoost = Math.max(0.55, 1 - (state.shiftLevel - 1) * 0.12);
+    const rushFactor = state.timeLeft <= 22 ? 0.58 : 1.0;
+    const anomalyRatio = Math.min(
+      0.65,
+      CONFIG.ANOMALY_RATIO + (state.shiftLevel - 1) * 0.05,
+    );
+
     state.spawnTimer -= dt;
     if (state.spawnTimer <= 0) {
-      pedestrians.spawn();
-      state.spawnTimer = CONFIG.SPAWN_INTERVAL;
+      pedestrians.spawn(null, anomalyRatio);
+      state.spawnTimer = CONFIG.SPAWN_INTERVAL * difficultyBoost * rushFactor;
     }
 
     if (state.pebbleCooldown > 0) {
@@ -278,6 +425,7 @@ function animate(now) {
     pedestrians.update(dt, state.thermoActive, {
       onAnomalyEscaped: () => {
         state.escaped += 1;
+        state.combo = 0;
       },
       onCrawlerTransformed: () => {
         showTemporaryGuide(
@@ -285,6 +433,14 @@ function animate(now) {
           "alert",
           3.5,
         );
+      },
+      onInfection: () => {
+        showTemporaryGuide(
+          "☣ 感染発生：擬態者が一般人に接触して異変へすり替えた！増殖する前に始末せよ！",
+          "warn",
+          3.6,
+        );
+        hud.pushFeed("☣ 警告：一般人が「何か」にすり替えられました！", "warn");
       },
       onWindowBreached: () => {
         sound.playGlassShatter();
@@ -294,6 +450,7 @@ function animate(now) {
       },
     });
 
+    // 5. 行動ガイドの優先度更新
     const climberTarget = pedestrians.getActiveClimberTarget();
     gameScene.setClimberTarget(climberTarget);
 
@@ -310,6 +467,11 @@ function animate(now) {
       if (state.tempGuideTimer > 0) {
         state.tempGuideTimer -= dt;
         hud.setActionGuide(state.tempGuideText, state.tempGuideLevel);
+      } else if (state.blackoutActive) {
+        hud.setActionGuide(
+          "⚡ 停電発生中！[SPACE]サーモレンズとわずかな月明かりで異変を見抜け！",
+          "alert",
+        );
       } else if (state.thermoActive && pedestrians.hasColdAnomalyVisible()) {
         hud.setActionGuide(
           "❄ サーモ検知：青く光る無体温の個体がいる ➔【落下物 [1]】で始末せよ！",
@@ -317,7 +479,7 @@ function animate(now) {
         );
       } else {
         hud.setActionGuide(
-          "観察中：歩き方・影・体温に違和感のある個体を【落下物 [1]】で始末せよ（[2]小石で反応テスト）",
+          `観察中（残り室外機 ${state.ammo}/${CONFIG.MAX_AMMO}）：違和感・接触感染を見極めて始末せよ`,
           "normal",
         );
       }

@@ -8,7 +8,6 @@ export class PedestrianManager {
     this.effects = effects;
     this.list = [];
 
-    // 共有ジオメトリ・固定パーツ用マテリアル
     this.shoeMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       roughness: 0.8,
@@ -32,12 +31,10 @@ export class PedestrianManager {
       emissive: 0x000000,
     });
 
-    // 重心・腰の基準ピボット（地面からの高さ 0.86）
     const bodyRoot = new THREE.Group();
     bodyRoot.position.y = 0.86;
     group.add(bodyRoot);
 
-    // 腰・コート裾
     const pelvis = new THREE.Mesh(
       new THREE.CylinderGeometry(0.16, 0.21, 0.28, 12),
       coatMat,
@@ -47,7 +44,6 @@ export class PedestrianManager {
     pelvis.castShadow = castShadow;
     bodyRoot.add(pelvis);
 
-    // 上半身ピボット（胸のひねり・前傾用）
     const chestPivot = new THREE.Group();
     chestPivot.position.y = 0.16;
     bodyRoot.add(chestPivot);
@@ -61,7 +57,6 @@ export class PedestrianManager {
     chest.castShadow = castShadow;
     chestPivot.add(chest);
 
-    // 首ピボット（首の傾げ・うなずき用）
     const neckPivot = new THREE.Group();
     neckPivot.position.y = 0.49;
     chestPivot.add(neckPivot);
@@ -74,7 +69,6 @@ export class PedestrianManager {
     neck.castShadow = castShadow;
     neckPivot.add(neck);
 
-    // 頭部ピボット（視線・逆向き頭部・痙攣用）
     const headPivot = new THREE.Group();
     headPivot.position.y = 0.17;
     neckPivot.add(headPivot);
@@ -111,7 +105,6 @@ export class PedestrianManager {
       headPivot.rotation.y = Math.PI;
     }
 
-    // 腕の階層リグ（肩 -> 上腕 -> 肘 -> 前腕）
     const createArm = (side) => {
       const shoulder = new THREE.Group();
       shoulder.position.set(side * 0.24, 0.43, 0);
@@ -143,7 +136,6 @@ export class PedestrianManager {
     const leftArm = createArm(1);
     const rightArm = createArm(-1);
 
-    // 脚の階層リグ（股関節 -> 太もも -> 膝 -> すね＋靴）
     const createLeg = (side) => {
       const hip = new THREE.Group();
       hip.position.set(side * 0.1, -0.02, 0);
@@ -199,14 +191,15 @@ export class PedestrianManager {
     };
   }
 
-  spawn(forceAnomaly = null) {
+  spawn(forceAnomaly = null, anomalyRatioOverride = null) {
+    const ratio =
+      anomalyRatioOverride !== null
+        ? anomalyRatioOverride
+        : CONFIG.ANOMALY_RATIO;
     const isAnomaly =
-      forceAnomaly !== null
-        ? forceAnomaly
-        : Math.random() < CONFIG.ANOMALY_RATIO;
+      forceAnomaly !== null ? forceAnomaly : Math.random() < ratio;
     const anomaly = isAnomaly ? pickRandomAnomaly() : null;
 
-    // リアル寄りの落ち着いたコート色とダーク系パンツの組み合わせ
     const outfits = [
       { coat: 0xe2e8f0, pants: 0x334155 },
       { coat: 0xcbd5e1, pants: 0x1e293b },
@@ -260,7 +253,6 @@ export class PedestrianManager {
 
     this.scene.add(rig.group);
 
-    // 個体ごとのわずかな姿勢のクセ（猫背気味・首の傾ぎ）
     const naturalPitch = 0.04 + Math.random() * 0.07;
     const naturalNeckTilt = (Math.random() - 0.5) * 0.08;
 
@@ -284,7 +276,29 @@ export class PedestrianManager {
       climbState: "NONE",
       climbTimer: 0,
       climbTargetX: 0,
+      infectCooldown: 2.0,
     });
+  }
+
+  // 一般人を新たな異変へすり替える（感染イベント）
+  _infectCivilian(victim, onInfection) {
+    const newAnomaly = pickRandomAnomaly(true);
+    victim.isAnomaly = true;
+    victim.anomaly = newAnomaly;
+    victim.pauseTimer = 0.55;
+    victim.eyesGroup.visible = true;
+
+    if (newAnomaly.headBackward) {
+      victim.headPivot.rotation.y = Math.PI;
+    }
+    if (!newAnomaly.hasShadow) {
+      victim.group.traverse((obj) => {
+        if (obj.isMesh) obj.castShadow = false;
+      });
+    }
+
+    this.effects.spawnPebbleRipple(victim.group.position);
+    if (onInfection) onInfection(newAnomaly);
   }
 
   setThermoMode(enabled) {
@@ -338,37 +352,31 @@ export class PedestrianManager {
   _applyHumanWalk(p, phase, speedRatio) {
     const stride = Math.min(1.35, 0.85 + speedRatio * 0.25);
 
-    // 1. 重心の揺れ（上下バウンド・左右体重移動・腰ロール）
     const bounce = -Math.abs(Math.sin(phase)) * 0.055 * stride;
     const swayX = Math.sin(phase) * 0.036;
     p.bodyRoot.position.y = 0.86 + bounce;
     p.bodyRoot.position.x = swayX;
     p.bodyRoot.rotation.z = Math.sin(phase) * 0.035;
 
-    // 2. 上半身の前傾と腕振りに連動する胸の回旋
     const forwardLean = p.naturalPitch + speedRatio * 0.04;
     p.chestPivot.rotation.x = forwardLean + Math.abs(Math.cos(phase)) * 0.025;
     p.chestPivot.rotation.y = -Math.sin(phase) * 0.095 * stride;
 
-    // 3. 首のバランス補正と微細な揺れ
     p.neckPivot.rotation.x = -forwardLean * 0.75 + Math.cos(phase * 2) * 0.02;
     p.neckPivot.rotation.y = Math.sin(phase) * 0.04;
     p.neckPivot.rotation.z = p.naturalNeckTilt - Math.sin(phase) * 0.03;
 
-    // 4. 股関節と膝の屈伸（蹴り出し〜振り抜きで膝が深く曲がる）
     const leftSwing = Math.sin(phase);
     const rightSwing = -leftSwing;
 
     p.leftLeg.hip.rotation.x = -leftSwing * 0.52 * stride;
     p.rightLeg.hip.rotation.x = -rightSwing * 0.52 * stride;
 
-    // 膝は後方（+方向）にのみ自然に曲がる
     p.leftLeg.knee.rotation.x =
       Math.max(0, Math.cos(phase)) * 0.68 * stride + 0.06;
     p.rightLeg.knee.rotation.x =
       Math.max(0, -Math.cos(phase)) * 0.68 * stride + 0.06;
 
-    // 5. 肩と肘の屈伸（腕を前に振るほど肘が自然に曲がる）
     const leftArmSwing = leftSwing * 0.42 * stride;
     const rightArmSwing = rightSwing * 0.42 * stride;
 
@@ -377,33 +385,28 @@ export class PedestrianManager {
     p.leftArm.shoulder.rotation.z = 0.05 + Math.abs(leftSwing) * 0.03;
     p.rightArm.shoulder.rotation.z = -0.05 - Math.abs(rightSwing) * 0.03;
 
-    // 肘は前方（-方向）に自然に曲がる
     p.leftArm.elbow.rotation.x = -0.22 - Math.max(0, -leftArmSwing) * 0.75;
     p.rightArm.elbow.rotation.x = -0.22 - Math.max(0, -rightArmSwing) * 0.75;
   }
 
   _applySpiderCrawl(p, phase) {
-    // 胴体を地面近くまで落とし、首だけ上げて前方を凝視する蜘蛛のような四つん這い
     p.bodyRoot.position.y = 0.34 + Math.abs(Math.sin(phase)) * 0.04;
     p.bodyRoot.position.x = Math.sin(phase) * 0.05;
     p.bodyRoot.rotation.x = Math.PI / 2.15;
     p.bodyRoot.rotation.z = Math.sin(phase) * 0.08;
 
     p.chestPivot.rotation.set(0.08, Math.sin(phase) * 0.14, 0);
-    // 首を反り返らせて正面（カメラ側）を睨む
     p.neckPivot.rotation.set(-0.95, 0, Math.sin(phase * 0.5) * 0.12);
     p.headPivot.rotation.set(-0.25, 0, 0);
 
     const s = Math.sin(phase);
     const c = Math.cos(phase);
 
-    // 腕を地面につけて交互に掻く動き
     p.leftArm.shoulder.rotation.set(-1.35 + s * 0.55, 0, 0.38);
     p.rightArm.shoulder.rotation.set(-1.35 - s * 0.55, 0, -0.38);
     p.leftArm.elbow.rotation.set(-0.65 - Math.max(0, c) * 0.45, 0, 0);
     p.rightArm.elbow.rotation.set(-0.65 - Math.max(0, -c) * 0.45, 0, 0);
 
-    // 脚が逆関節のように高く折れ曲がってカサカサ動く
     p.leftLeg.hip.rotation.set(-1.15 - s * 0.5, 0, 0.32);
     p.rightLeg.hip.rotation.set(-1.15 + s * 0.5, 0, -0.32);
     p.leftLeg.knee.rotation.set(1.45 - Math.max(0, -c) * 0.5, 0, 0);
@@ -422,7 +425,6 @@ export class PedestrianManager {
     const toCamZ = CONFIG.CAMERA_POS.z - p.group.position.z;
     p.group.rotation.y = Math.atan2(toCamX, toCamZ);
 
-    // 首を不気味に傾げながら真上の監視窓を見上げる
     p.chestPivot.rotation.x = -0.12;
     p.neckPivot.rotation.set(-0.55, 0, 0.34);
     p.headPivot.rotation.set(-0.25, 0, 0.18);
@@ -449,7 +451,6 @@ export class PedestrianManager {
         continue;
       }
 
-      // 一般人：立ち止まって音の方へ首と体を向ける
       p.pauseTimer = 1.45;
       this._resetPose(p);
       const dx = point.x - p.group.position.x;
@@ -531,17 +532,19 @@ export class PedestrianManager {
   }
 
   update(dt, thermoEnabled, callbacks = {}) {
-    const { onAnomalyEscaped, onWindowBreached, onCrawlerTransformed } =
-      callbacks;
+    const {
+      onAnomalyEscaped,
+      onWindowBreached,
+      onCrawlerTransformed,
+      onInfection,
+    } = callbacks;
 
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       p.lifeTime += dt;
 
-      // 1. 壁登りの凝視者ステートマシン
       if (p.climbState === "GAZING") {
         p.climbTimer -= dt;
-        // 首を傾げたまま小刻みに痙攣する
         p.neckPivot.rotation.z = 0.34 + (Math.random() - 0.5) * 0.18;
         p.headPivot.rotation.y = (Math.random() - 0.5) * 0.14;
         if (p.climbTimer <= 0) {
@@ -570,7 +573,6 @@ export class PedestrianManager {
           p.group.rotation.y = Math.atan2(toWall.x, toWall.z);
           p.walkPhase += dt * 15;
           this._applyHumanWalk(p, p.walkPhase, 2.2);
-          // 異様な前傾姿勢で猛ダッシュ
           p.chestPivot.rotation.x = 0.35;
         }
         continue;
@@ -581,7 +583,6 @@ export class PedestrianManager {
         p.walkPhase += dt * 22;
         const s = Math.sin(p.walkPhase);
 
-        // 壁を掴んで這い上がる手足の屈伸
         p.leftArm.shoulder.rotation.x = -2.4 + s * 0.65;
         p.rightArm.shoulder.rotation.x = -2.4 - s * 0.65;
         p.leftArm.elbow.rotation.x = -0.7 - Math.max(0, -s) * 0.6;
@@ -603,7 +604,41 @@ export class PedestrianManager {
         continue;
       }
 
-      // 2. 四つん這い変異トリガー
+      // 感染の擬態者（INFECTOR）：近くの一般人を追尾して接触し、異変へすり替える
+      if (p.isAnomaly && p.anomaly.infector) {
+        if (p.infectCooldown > 0) {
+          p.infectCooldown -= dt;
+        } else {
+          let nearestCiv = null;
+          let minDist = 6.5;
+          for (const other of this.list) {
+            if (other === p || other.isAnomaly || other.climbState !== "NONE")
+              continue;
+            const d = p.group.position.distanceTo(other.group.position);
+            if (d < minDist) {
+              minDist = d;
+              nearestCiv = other;
+            }
+          }
+
+          if (nearestCiv) {
+            const seek = new THREE.Vector3().subVectors(
+              nearestCiv.group.position,
+              p.group.position,
+            );
+            seek.y = 0;
+            if (seek.length() < 0.95) {
+              this._infectCivilian(nearestCiv, onInfection);
+              p.infectCooldown = 5.0;
+            } else {
+              seek.normalize();
+              p.dir.lerp(seek, Math.min(1, dt * 4.5)).normalize();
+              p.group.rotation.y = Math.atan2(p.dir.x, p.dir.z);
+            }
+          }
+        }
+      }
+
       if (
         p.isAnomaly &&
         p.anomaly.crawler &&
@@ -614,7 +649,6 @@ export class PedestrianManager {
         if (onCrawlerTransformed) onCrawlerTransformed();
       }
 
-      // 3. 立ち止まり中（周囲を見回す微細な呼吸モーション）
       if (p.pauseTimer > 0) {
         p.pauseTimer -= dt;
         p.chestPivot.rotation.x =
@@ -626,7 +660,6 @@ export class PedestrianManager {
         continue;
       }
 
-      // 4. 移動速度決定
       let speed = p.baseSpeed;
       let speedRatio = 1.0;
       if (p.isCrawling) {
@@ -640,19 +673,16 @@ export class PedestrianManager {
 
       p.group.position.addScaledVector(p.dir, speed * dt);
 
-      // 5. ポーズ・歩行アニメーション適用
       if (p.isCrawling) {
         p.walkPhase += dt * speed * 4.8;
         this._applySpiderCrawl(p, p.walkPhase);
       } else if (p.isAnomaly && p.anomaly.noLimbSwing) {
-        // 滑空歩行：関節が完全に硬直したまま無重力のように滑る
         this._resetPose(p);
       } else {
         p.walkPhase += dt * speed * 2.85;
         this._applyHumanWalk(p, p.walkPhase, speedRatio);
       }
 
-      // 6. 関節痙攣（TWITCHER）：首が真横に折れ、片腕が不自然な角度に跳ね上がる
       if (p.isAnomaly && p.anomaly.twitching && !p.isCrawling) {
         p.twitchTimer -= dt;
         if (p.twitchTimer <= 0) {
@@ -676,7 +706,6 @@ export class PedestrianManager {
         }
       }
 
-      // マップ端で退場
       if (
         Math.abs(p.group.position.x) > 40 ||
         p.group.position.z < -13 ||

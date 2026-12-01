@@ -1,14 +1,20 @@
 export class HUD {
   constructor() {
+    this.shiftEl = document.getElementById("hud-shift");
     this.timerEl = document.getElementById("hud-timer");
-    this.killsEl = document.getElementById("hud-kills");
     this.scoreEl = document.getElementById("hud-score");
+    this.comboBoxEl = document.getElementById("combo-box");
+    this.comboEl = document.getElementById("hud-combo");
     this.mistakesEl = document.getElementById("hud-mistakes");
     this.actionGuideEl = document.getElementById("action-guide");
+
+    this.ammoPips = Array.from(document.querySelectorAll("#ammo-pips .pip"));
+    this.ammoBarEl = document.getElementById("ammo-bar");
 
     this.thermoBarEl = document.getElementById("thermo-bar");
     this.thermoStatusEl = document.getElementById("thermo-status");
     this.thermoOverlayEl = document.getElementById("thermo-overlay");
+    this.blackoutOverlayEl = document.getElementById("blackout-overlay");
     this.flashOverlayEl = document.getElementById("flash-overlay");
 
     this.toolDropEl = document.getElementById("tool-drop");
@@ -16,6 +22,7 @@ export class HUD {
     this.feedLogEl = document.getElementById("feed-log");
 
     this.overlayEl = document.getElementById("overlay");
+    this.overlayTagEl = document.getElementById("overlay-tag");
     this.overlayTitleEl = document.getElementById("overlay-title");
     this.overlayDescEl = document.getElementById("overlay-desc");
     this.overlayStatsEl = document.getElementById("overlay-stats");
@@ -30,11 +37,27 @@ export class HUD {
   }
 
   update(state) {
+    this.shiftEl.textContent = `NIGHT ${state.shiftLevel}`;
     this.timerEl.textContent = Math.max(0, state.timeLeft).toFixed(1);
-    this.killsEl.textContent = state.kills;
     this.scoreEl.textContent = state.score;
     this.mistakesEl.textContent = `${state.mistakes} / ${state.maxMistakes}`;
 
+    // コンボ表示
+    if (state.combo >= 2) {
+      this.comboBoxEl.classList.remove("hidden");
+      const mult = (1 + (state.combo - 1) * 0.25).toFixed(2);
+      this.comboEl.textContent = `${state.combo} (x${mult})`;
+    } else {
+      this.comboBoxEl.classList.add("hidden");
+    }
+
+    // 落下物ストックピップ＆リチャージゲージ
+    this.ammoPips.forEach((pip, idx) => {
+      pip.classList.toggle("ready", idx < state.ammo);
+    });
+    this.ammoBarEl.style.width = `${state.ammoChargeRatio * 100}%`;
+
+    // サーモレンズ
     this.thermoBarEl.style.width = `${state.thermoEnergy}%`;
     if (state.thermoOverheated) {
       this.thermoBarEl.style.background = "#ef4444";
@@ -48,6 +71,7 @@ export class HUD {
     }
 
     this.thermoOverlayEl.classList.toggle("hidden", !state.thermoActive);
+    this.blackoutOverlayEl.classList.toggle("hidden", !state.blackoutActive);
     this.toolDropEl.classList.toggle("active", state.tool === "DROP");
     this.toolPebbleEl.classList.toggle("active", state.tool === "PEBBLE");
   }
@@ -59,24 +83,24 @@ export class HUD {
     }, 60);
   }
 
-  pushFeed(message, isWarn = false) {
-    // 画面中央がポップアップで埋まりすぎないよう最大2件までに制限
+  pushFeed(message, tone = "normal") {
     while (this.feedLogEl.children.length >= 2) {
       this.feedLogEl.firstElementChild.remove();
     }
 
     const div = document.createElement("div");
-    div.className = `feed-item${isWarn ? " warn" : ""}`;
+    div.className = `feed-item${tone !== "normal" ? ` ${tone}` : ""}`;
     div.textContent = message;
     this.feedLogEl.appendChild(div);
 
-    const duration = isWarn ? 3800 : 2800;
+    const duration = tone === "warn" ? 3600 : 2800;
     setTimeout(() => {
       if (div.parentNode) div.remove();
     }, duration);
   }
 
-  showOverlay(title, desc, statsHtml, btnText) {
+  showOverlay(tag, title, desc, statsHtml, btnText) {
+    this.overlayTagEl.textContent = tag;
     this.overlayTitleEl.textContent = title;
     this.overlayDescEl.innerHTML = desc;
     this.overlayStatsEl.innerHTML = statsHtml;

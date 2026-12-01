@@ -38,6 +38,10 @@ export class GameScene {
     this.shakeIntensity = 0;
     this.elapsed = 0;
 
+    this.streetSpots = [];
+    this.lampBulbs = [];
+    this.lampCones = [];
+
     this._buildLights();
     this._buildEnvironment();
     this._buildStreetProps();
@@ -99,22 +103,22 @@ export class GameScene {
   }
 
   _buildLights() {
-    const hemi = new THREE.HemisphereLight(0x93c5fd, 0x334155, 1.55);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x334155, 1.55);
+    this.scene.add(this.hemiLight);
 
-    const moonLight = new THREE.DirectionalLight(0xdbeafe, 1.35);
-    moonLight.position.set(-14, 26, 12);
-    moonLight.castShadow = true;
-    moonLight.shadow.mapSize.width = 2048;
-    moonLight.shadow.mapSize.height = 2048;
-    moonLight.shadow.camera.left = -40;
-    moonLight.shadow.camera.right = 40;
-    moonLight.shadow.camera.top = 24;
-    moonLight.shadow.camera.bottom = -24;
-    moonLight.shadow.camera.near = 5;
-    moonLight.shadow.camera.far = 65;
-    moonLight.shadow.bias = -0.0005;
-    this.scene.add(moonLight);
+    this.moonLight = new THREE.DirectionalLight(0xdbeafe, 1.35);
+    this.moonLight.position.set(-14, 26, 12);
+    this.moonLight.castShadow = true;
+    this.moonLight.shadow.mapSize.width = 2048;
+    this.moonLight.shadow.mapSize.height = 2048;
+    this.moonLight.shadow.camera.left = -40;
+    this.moonLight.shadow.camera.right = 40;
+    this.moonLight.shadow.camera.top = 24;
+    this.moonLight.shadow.camera.bottom = -24;
+    this.moonLight.shadow.camera.near = 5;
+    this.moonLight.shadow.camera.far = 65;
+    this.moonLight.shadow.bias = -0.0005;
+    this.scene.add(this.moonLight);
 
     const lampXs = [-21, -7, 7, 21];
     lampXs.forEach((lx) => {
@@ -127,7 +131,28 @@ export class GameScene {
       spot.distance = 36;
       this.scene.add(spot);
       this.scene.add(spot.target);
+      this.streetSpots.push(spot);
     });
+  }
+
+  setBlackout(enabled) {
+    if (enabled) {
+      this.scene.background.setHex(0x03050a);
+      this.scene.fog.color.setHex(0x03050a);
+      this.hemiLight.intensity = 0.28;
+      this.moonLight.intensity = 0.35;
+      this.streetSpots.forEach((s) => (s.intensity = 0));
+      this.lampBulbs.forEach((b) => b.material.color.setHex(0x1e293b));
+      this.lampCones.forEach((c) => (c.visible = false));
+    } else {
+      this.scene.background.setHex(0x0f172a);
+      this.scene.fog.color.setHex(0x0f172a);
+      this.hemiLight.intensity = 1.55;
+      this.moonLight.intensity = 1.35;
+      this.streetSpots.forEach((s) => (s.intensity = 190));
+      this.lampBulbs.forEach((b) => b.material.color.setHex(0xfffbeb));
+      this.lampCones.forEach((c) => (c.visible = true));
+    }
   }
 
   _buildEnvironment() {
@@ -158,7 +183,6 @@ export class GameScene {
       roughness: 0.88,
     });
 
-    // 奥側と手前側の歩道（手前側は広く奥まで伸ばして途切れを見せない）
     const farSidewalk = new THREE.Mesh(
       new THREE.BoxGeometry(110, 0.24, 15),
       sidewalkMat,
@@ -189,7 +213,6 @@ export class GameScene {
     nearCurb.position.set(0, 0.22, 6.5);
     this.scene.add(nearCurb);
 
-    // 奥側のビル群
     const bConfigs = [
       { x: -30, w: 16, h: 17 },
       { x: -12, w: 15, h: 21 },
@@ -208,7 +231,6 @@ export class GameScene {
       this._addBuildingWindows(b.x, -10.95, b.w, b.h);
     });
 
-    // 道路の白線
     const lineMat = new THREE.MeshStandardMaterial({
       color: 0x94a3b8,
       roughness: 0.6,
@@ -281,6 +303,7 @@ export class GameScene {
       );
       bulb.position.set(lx, 11.3, -6.0);
       this.scene.add(bulb);
+      this.lampBulbs.push(bulb);
 
       const lightCone = new THREE.Mesh(
         new THREE.ConeGeometry(5.5, 11.2, 24, 1, true),
@@ -288,6 +311,7 @@ export class GameScene {
       );
       lightCone.position.set(lx, 5.6, -5.8);
       this.scene.add(lightCone);
+      this.lampCones.push(lightCone);
     });
 
     [-14, 14].forEach((vx) => {
