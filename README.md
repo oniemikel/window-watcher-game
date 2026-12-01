@@ -4,6 +4,10 @@
 
 外部の画像や3Dモデル・音声ファイルを一切使用せず、**Three.js** と **Web Audio API** によるプロシージャル生成（地形・関節アニメーション・パーティクル・効果音）のみで動作します。
 
+Play now!
+
+[Window Watcher](https://oniemikel.github.io/window-watcher-game/)
+
 ---
 
 ## ゲームの目的とルール
