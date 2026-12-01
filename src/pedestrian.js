@@ -7,6 +7,196 @@ export class PedestrianManager {
     this.scene = scene;
     this.effects = effects;
     this.list = [];
+
+    // 共有ジオメトリ・固定パーツ用マテリアル
+    this.shoeMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.8,
+    });
+    this.faceShadowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+    this.eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  }
+
+  _buildHumanoidRig(coatColor, pantsColor, castShadow, anomaly) {
+    const group = new THREE.Group();
+    group.scale.setScalar(CONFIG.PERSON_SCALE);
+
+    const coatMat = new THREE.MeshStandardMaterial({
+      color: coatColor,
+      roughness: 0.62,
+      emissive: 0x000000,
+    });
+    const pantsMat = new THREE.MeshStandardMaterial({
+      color: pantsColor,
+      roughness: 0.75,
+      emissive: 0x000000,
+    });
+
+    // 重心・腰の基準ピボット（地面からの高さ 0.86）
+    const bodyRoot = new THREE.Group();
+    bodyRoot.position.y = 0.86;
+    group.add(bodyRoot);
+
+    // 腰・コート裾
+    const pelvis = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.21, 0.28, 12),
+      coatMat,
+    );
+    pelvis.position.y = 0.04;
+    pelvis.scale.set(1.05, 1.0, 0.82);
+    pelvis.castShadow = castShadow;
+    bodyRoot.add(pelvis);
+
+    // 上半身ピボット（胸のひねり・前傾用）
+    const chestPivot = new THREE.Group();
+    chestPivot.position.y = 0.16;
+    bodyRoot.add(chestPivot);
+
+    const chest = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.19, 0.16, 0.48, 12),
+      coatMat,
+    );
+    chest.position.y = 0.24;
+    chest.scale.set(1.12, 1.0, 0.78);
+    chest.castShadow = castShadow;
+    chestPivot.add(chest);
+
+    // 首ピボット（首の傾げ・うなずき用）
+    const neckPivot = new THREE.Group();
+    neckPivot.position.y = 0.49;
+    chestPivot.add(neckPivot);
+
+    const neck = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.062, 0.072, 0.11, 10),
+      coatMat,
+    );
+    neck.position.y = 0.04;
+    neck.castShadow = castShadow;
+    neckPivot.add(neck);
+
+    // 頭部ピボット（視線・逆向き頭部・痙攣用）
+    const headPivot = new THREE.Group();
+    headPivot.position.y = 0.17;
+    neckPivot.add(headPivot);
+
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.155, 14, 14),
+      coatMat,
+    );
+    head.scale.set(0.88, 1.08, 0.96);
+    head.castShadow = castShadow;
+
+    const faceShadow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.17, 0.048, 0.05),
+      this.faceShadowMat,
+    );
+    faceShadow.position.set(0, 0.015, 0.135);
+
+    const leftEye = new THREE.Mesh(
+      new THREE.SphereGeometry(0.032, 6, 6),
+      this.eyeMat,
+    );
+    leftEye.position.set(-0.052, 0.015, 0.155);
+    const rightEye = new THREE.Mesh(
+      new THREE.SphereGeometry(0.032, 6, 6),
+      this.eyeMat,
+    );
+    rightEye.position.set(0.052, 0.015, 0.155);
+    const eyesGroup = new THREE.Group();
+    eyesGroup.add(leftEye, rightEye);
+    eyesGroup.visible = false;
+
+    headPivot.add(head, faceShadow, eyesGroup);
+    if (anomaly && anomaly.headBackward) {
+      headPivot.rotation.y = Math.PI;
+    }
+
+    // 腕の階層リグ（肩 -> 上腕 -> 肘 -> 前腕）
+    const createArm = (side) => {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * 0.24, 0.43, 0);
+      chestPivot.add(shoulder);
+
+      const upperArm = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.058, 0.05, 0.3, 8),
+        coatMat,
+      );
+      upperArm.position.y = -0.14;
+      upperArm.castShadow = castShadow;
+      shoulder.add(upperArm);
+
+      const elbow = new THREE.Group();
+      elbow.position.y = -0.29;
+      shoulder.add(elbow);
+
+      const foreArm = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.048, 0.038, 0.3, 8),
+        coatMat,
+      );
+      foreArm.position.y = -0.14;
+      foreArm.castShadow = castShadow;
+      elbow.add(foreArm);
+
+      return { shoulder, elbow };
+    };
+
+    const leftArm = createArm(1);
+    const rightArm = createArm(-1);
+
+    // 脚の階層リグ（股関節 -> 太もも -> 膝 -> すね＋靴）
+    const createLeg = (side) => {
+      const hip = new THREE.Group();
+      hip.position.set(side * 0.1, -0.02, 0);
+      bodyRoot.add(hip);
+
+      const thigh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.074, 0.062, 0.42, 8),
+        pantsMat,
+      );
+      thigh.position.y = -0.2;
+      thigh.castShadow = castShadow;
+      hip.add(thigh);
+
+      const knee = new THREE.Group();
+      knee.position.y = -0.41;
+      hip.add(knee);
+
+      const shin = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.058, 0.046, 0.41, 8),
+        pantsMat,
+      );
+      shin.position.y = -0.2;
+      shin.castShadow = castShadow;
+      knee.add(shin);
+
+      const shoe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.095, 0.06, 0.19),
+        this.shoeMat,
+      );
+      shoe.position.set(0, -0.41, 0.035);
+      shoe.castShadow = castShadow;
+      knee.add(shoe);
+
+      return { hip, knee };
+    };
+
+    const leftLeg = createLeg(1);
+    const rightLeg = createLeg(-1);
+
+    return {
+      group,
+      coatMat,
+      pantsMat,
+      bodyRoot,
+      chestPivot,
+      neckPivot,
+      headPivot,
+      eyesGroup,
+      leftArm,
+      rightArm,
+      leftLeg,
+      rightLeg,
+    };
   }
 
   spawn(forceAnomaly = null) {
@@ -16,79 +206,23 @@ export class PedestrianManager {
         : Math.random() < CONFIG.ANOMALY_RATIO;
     const anomaly = isAnomaly ? pickRandomAnomaly() : null;
 
-    const group = new THREE.Group();
-    group.scale.setScalar(CONFIG.PERSON_SCALE);
-
-    const coatColors = [0xe2e8f0, 0xcbd5e1, 0xf1f5f9, 0x94a3b8, 0xdbeafe];
-    const baseColor = coatColors[Math.floor(Math.random() * coatColors.length)];
-
-    const mat = new THREE.MeshStandardMaterial({
-      color: baseColor,
-      roughness: 0.55,
-      emissive: 0x000000,
-    });
-
+    // リアル寄りの落ち着いたコート色とダーク系パンツの組み合わせ
+    const outfits = [
+      { coat: 0xe2e8f0, pants: 0x334155 },
+      { coat: 0xcbd5e1, pants: 0x1e293b },
+      { coat: 0xd6d3d1, pants: 0x292524 },
+      { coat: 0x94a3b8, pants: 0x1e293b },
+      { coat: 0xdbeafe, pants: 0x334155 },
+    ];
+    const outfit = outfits[Math.floor(Math.random() * outfits.length)];
     const castShadow = anomaly ? anomaly.hasShadow : true;
 
-    const torso = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.23, 0.82, 10),
-      mat,
+    const rig = this._buildHumanoidRig(
+      outfit.coat,
+      outfit.pants,
+      castShadow,
+      anomaly,
     );
-    torso.position.y = 1.05;
-    torso.castShadow = castShadow;
-    group.add(torso);
-
-    const headPivot = new THREE.Group();
-    headPivot.position.y = 1.62;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 14), mat);
-    head.scale.set(0.92, 1.08, 0.96);
-    head.castShadow = castShadow;
-
-    const faceShadow = new THREE.Mesh(
-      new THREE.BoxGeometry(0.2, 0.06, 0.06),
-      new THREE.MeshBasicMaterial({ color: 0x1e293b }),
-    );
-    faceShadow.position.set(0, 0.02, 0.16);
-
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const leftEye = new THREE.Mesh(
-      new THREE.SphereGeometry(0.036, 6, 6),
-      eyeMat,
-    );
-    leftEye.position.set(-0.06, 0.02, 0.18);
-    const rightEye = new THREE.Mesh(
-      new THREE.SphereGeometry(0.036, 6, 6),
-      eyeMat,
-    );
-    rightEye.position.set(0.06, 0.02, 0.18);
-    const eyesGroup = new THREE.Group();
-    eyesGroup.add(leftEye, rightEye);
-    eyesGroup.visible = false;
-
-    headPivot.add(head, faceShadow, eyesGroup);
-    if (anomaly && anomaly.headBackward) {
-      headPivot.rotation.y = Math.PI;
-    }
-    group.add(headPivot);
-
-    const limbGeo = new THREE.CylinderGeometry(0.065, 0.055, 0.68, 8);
-    const leftLeg = new THREE.Mesh(limbGeo, mat);
-    leftLeg.position.set(-0.11, 0.34, 0);
-    leftLeg.castShadow = castShadow;
-
-    const rightLeg = new THREE.Mesh(limbGeo, mat);
-    rightLeg.position.set(0.11, 0.34, 0);
-    rightLeg.castShadow = castShadow;
-
-    const leftArm = new THREE.Mesh(limbGeo, mat);
-    leftArm.position.set(-0.26, 1.05, 0);
-    leftArm.castShadow = castShadow;
-
-    const rightArm = new THREE.Mesh(limbGeo, mat);
-    rightArm.position.set(0.26, 1.05, 0);
-    rightArm.castShadow = castShadow;
-
-    group.add(leftLeg, rightLeg, leftArm, rightArm);
 
     const routes = [
       {
@@ -121,31 +255,31 @@ export class PedestrianManager {
       },
     ];
     const route = routes[Math.floor(Math.random() * routes.length)];
-    group.position.copy(route.start);
-    group.rotation.y = Math.atan2(route.dir.x, route.dir.z);
+    rig.group.position.copy(route.start);
+    rig.group.rotation.y = Math.atan2(route.dir.x, route.dir.z);
 
-    this.scene.add(group);
+    this.scene.add(rig.group);
+
+    // 個体ごとのわずかな姿勢のクセ（猫背気味・首の傾ぎ）
+    const naturalPitch = 0.04 + Math.random() * 0.07;
+    const naturalNeckTilt = (Math.random() - 0.5) * 0.08;
 
     this.list.push({
-      group,
-      mat,
-      baseColor,
-      torso,
-      headPivot,
-      eyesGroup,
-      leftLeg,
-      rightLeg,
-      leftArm,
-      rightArm,
+      ...rig,
+      coatColor: outfit.coat,
+      pantsColor: outfit.pants,
+      naturalPitch,
+      naturalNeckTilt,
       isAnomaly,
       anomaly,
       dir: route.dir.clone(),
-      baseSpeed: 2.0 + Math.random() * 0.85,
+      baseSpeed: 1.95 + Math.random() * 0.8,
       walkPhase: Math.random() * Math.PI * 2,
       lifeTime: 0,
       pauseTimer: 0,
       panicTimer: 0,
-      twitchTimer: 1.2 + Math.random() * 2.0,
+      twitchTimer: 1.1 + Math.random() * 2.0,
+      twitchSide: 1,
       isCrawling: false,
       climbState: "NONE",
       climbTimer: 0,
@@ -156,23 +290,124 @@ export class PedestrianManager {
   setThermoMode(enabled) {
     for (const p of this.list) {
       if (!enabled) {
-        p.mat.color.setHex(p.baseColor);
-        p.mat.emissive.setHex(0x000000);
+        p.coatMat.color.setHex(p.coatColor);
+        p.coatMat.emissive.setHex(0x000000);
+        p.pantsMat.color.setHex(p.pantsColor);
+        p.pantsMat.emissive.setHex(0x000000);
         continue;
       }
 
       if (p.isAnomaly && p.anomaly.coldThermo) {
-        p.mat.color.setHex(0x0284c7);
-        p.mat.emissive.setHex(0x0055aa);
+        p.coatMat.color.setHex(0x0284c7);
+        p.coatMat.emissive.setHex(0x0055aa);
+        p.pantsMat.color.setHex(0x0369a1);
+        p.pantsMat.emissive.setHex(0x004488);
       } else {
-        p.mat.color.setHex(0xf97316);
-        p.mat.emissive.setHex(0x9a3412);
+        p.coatMat.color.setHex(0xf97316);
+        p.coatMat.emissive.setHex(0x9a3412);
+        p.pantsMat.color.setHex(0xea580c);
+        p.pantsMat.emissive.setHex(0x7c2d12);
       }
     }
   }
 
   hasColdAnomalyVisible() {
     return this.list.some((p) => p.isAnomaly && p.anomaly.coldThermo);
+  }
+
+  _resetPose(p) {
+    p.bodyRoot.position.set(0, 0.86, 0);
+    p.bodyRoot.rotation.set(0, 0, 0);
+    p.chestPivot.rotation.set(p.naturalPitch, 0, 0);
+    p.neckPivot.rotation.set(-p.naturalPitch * 0.7, 0, p.naturalNeckTilt);
+    p.headPivot.rotation.set(
+      0,
+      p.isAnomaly && p.anomaly.headBackward ? Math.PI : 0,
+      0,
+    );
+    p.leftArm.shoulder.rotation.set(0, 0, 0.05);
+    p.rightArm.shoulder.rotation.set(0, 0, -0.05);
+    p.leftArm.elbow.rotation.set(-0.18, 0, 0);
+    p.rightArm.elbow.rotation.set(-0.18, 0, 0);
+    p.leftLeg.hip.rotation.set(0, 0, 0);
+    p.rightLeg.hip.rotation.set(0, 0, 0);
+    p.leftLeg.knee.rotation.set(0.04, 0, 0);
+    p.rightLeg.knee.rotation.set(0.04, 0, 0);
+  }
+
+  _applyHumanWalk(p, phase, speedRatio) {
+    const stride = Math.min(1.35, 0.85 + speedRatio * 0.25);
+
+    // 1. 重心の揺れ（上下バウンド・左右体重移動・腰ロール）
+    const bounce = -Math.abs(Math.sin(phase)) * 0.055 * stride;
+    const swayX = Math.sin(phase) * 0.036;
+    p.bodyRoot.position.y = 0.86 + bounce;
+    p.bodyRoot.position.x = swayX;
+    p.bodyRoot.rotation.z = Math.sin(phase) * 0.035;
+
+    // 2. 上半身の前傾と腕振りに連動する胸の回旋
+    const forwardLean = p.naturalPitch + speedRatio * 0.04;
+    p.chestPivot.rotation.x = forwardLean + Math.abs(Math.cos(phase)) * 0.025;
+    p.chestPivot.rotation.y = -Math.sin(phase) * 0.095 * stride;
+
+    // 3. 首のバランス補正と微細な揺れ
+    p.neckPivot.rotation.x = -forwardLean * 0.75 + Math.cos(phase * 2) * 0.02;
+    p.neckPivot.rotation.y = Math.sin(phase) * 0.04;
+    p.neckPivot.rotation.z = p.naturalNeckTilt - Math.sin(phase) * 0.03;
+
+    // 4. 股関節と膝の屈伸（蹴り出し〜振り抜きで膝が深く曲がる）
+    const leftSwing = Math.sin(phase);
+    const rightSwing = -leftSwing;
+
+    p.leftLeg.hip.rotation.x = -leftSwing * 0.52 * stride;
+    p.rightLeg.hip.rotation.x = -rightSwing * 0.52 * stride;
+
+    // 膝は後方（+方向）にのみ自然に曲がる
+    p.leftLeg.knee.rotation.x =
+      Math.max(0, Math.cos(phase)) * 0.68 * stride + 0.06;
+    p.rightLeg.knee.rotation.x =
+      Math.max(0, -Math.cos(phase)) * 0.68 * stride + 0.06;
+
+    // 5. 肩と肘の屈伸（腕を前に振るほど肘が自然に曲がる）
+    const leftArmSwing = leftSwing * 0.42 * stride;
+    const rightArmSwing = rightSwing * 0.42 * stride;
+
+    p.leftArm.shoulder.rotation.x = leftArmSwing;
+    p.rightArm.shoulder.rotation.x = rightArmSwing;
+    p.leftArm.shoulder.rotation.z = 0.05 + Math.abs(leftSwing) * 0.03;
+    p.rightArm.shoulder.rotation.z = -0.05 - Math.abs(rightSwing) * 0.03;
+
+    // 肘は前方（-方向）に自然に曲がる
+    p.leftArm.elbow.rotation.x = -0.22 - Math.max(0, -leftArmSwing) * 0.75;
+    p.rightArm.elbow.rotation.x = -0.22 - Math.max(0, -rightArmSwing) * 0.75;
+  }
+
+  _applySpiderCrawl(p, phase) {
+    // 胴体を地面近くまで落とし、首だけ上げて前方を凝視する蜘蛛のような四つん這い
+    p.bodyRoot.position.y = 0.34 + Math.abs(Math.sin(phase)) * 0.04;
+    p.bodyRoot.position.x = Math.sin(phase) * 0.05;
+    p.bodyRoot.rotation.x = Math.PI / 2.15;
+    p.bodyRoot.rotation.z = Math.sin(phase) * 0.08;
+
+    p.chestPivot.rotation.set(0.08, Math.sin(phase) * 0.14, 0);
+    // 首を反り返らせて正面（カメラ側）を睨む
+    p.neckPivot.rotation.set(-0.95, 0, Math.sin(phase * 0.5) * 0.12);
+    p.headPivot.rotation.set(-0.25, 0, 0);
+
+    const s = Math.sin(phase);
+    const c = Math.cos(phase);
+
+    // 腕を地面につけて交互に掻く動き
+    p.leftArm.shoulder.rotation.set(-1.35 + s * 0.55, 0, 0.38);
+    p.rightArm.shoulder.rotation.set(-1.35 - s * 0.55, 0, -0.38);
+    p.leftArm.elbow.rotation.set(-0.65 - Math.max(0, c) * 0.45, 0, 0);
+    p.rightArm.elbow.rotation.set(-0.65 - Math.max(0, -c) * 0.45, 0, 0);
+
+    // 脚が逆関節のように高く折れ曲がってカサカサ動く
+    p.leftLeg.hip.rotation.set(-1.15 - s * 0.5, 0, 0.32);
+    p.rightLeg.hip.rotation.set(-1.15 + s * 0.5, 0, -0.32);
+    p.leftLeg.knee.rotation.set(1.45 - Math.max(0, -c) * 0.5, 0, 0);
+    p.rightLeg.knee.rotation.set(1.45 - Math.max(0, c) * 0.5, 0, 0);
   }
 
   _awakenClimber(p, onGazeDetected) {
@@ -182,10 +417,15 @@ export class PedestrianManager {
     p.climbTargetX = THREE.MathUtils.clamp(p.group.position.x, -16, 16);
     p.eyesGroup.visible = true;
 
+    this._resetPose(p);
     const toCamX = CONFIG.CAMERA_POS.x - p.group.position.x;
     const toCamZ = CONFIG.CAMERA_POS.z - p.group.position.z;
     p.group.rotation.y = Math.atan2(toCamX, toCamZ);
-    p.headPivot.rotation.x = -0.65;
+
+    // 首を不気味に傾げながら真上の監視窓を見上げる
+    p.chestPivot.rotation.x = -0.12;
+    p.neckPivot.rotation.set(-0.55, 0, 0.34);
+    p.headPivot.rotation.set(-0.25, 0, 0.18);
 
     if (onGazeDetected) onGazeDetected();
   }
@@ -209,10 +449,13 @@ export class PedestrianManager {
         continue;
       }
 
-      p.pauseTimer = 1.4;
+      // 一般人：立ち止まって音の方へ首と体を向ける
+      p.pauseTimer = 1.45;
+      this._resetPose(p);
       const dx = point.x - p.group.position.x;
       const dz = point.z - p.group.position.z;
       p.group.rotation.y = Math.atan2(dx, dz);
+      p.neckPivot.rotation.set(0.18, 0, (Math.random() - 0.5) * 0.14);
     }
 
     if (foundDeaf && onDeafDetected) {
@@ -295,12 +538,15 @@ export class PedestrianManager {
       const p = this.list[i];
       p.lifeTime += dt;
 
+      // 1. 壁登りの凝視者ステートマシン
       if (p.climbState === "GAZING") {
         p.climbTimer -= dt;
-        p.headPivot.rotation.z = (Math.random() - 0.5) * 0.25;
+        // 首を傾げたまま小刻みに痙攣する
+        p.neckPivot.rotation.z = 0.34 + (Math.random() - 0.5) * 0.18;
+        p.headPivot.rotation.y = (Math.random() - 0.5) * 0.14;
         if (p.climbTimer <= 0) {
           p.climbState = "RUSH_WALL";
-          p.headPivot.rotation.z = 0;
+          this._resetPose(p);
         }
         continue;
       }
@@ -315,32 +561,39 @@ export class PedestrianManager {
 
         if (toWall.length() < 0.45) {
           p.climbState = "CLIMBING";
+          this._resetPose(p);
           p.group.rotation.set(-Math.PI / 2, 0, 0);
-          p.headPivot.rotation.x = -0.9;
+          p.neckPivot.rotation.x = -0.85;
         } else {
           toWall.normalize();
           p.group.position.addScaledVector(toWall, 6.5 * dt);
           p.group.rotation.y = Math.atan2(toWall.x, toWall.z);
-          p.walkPhase += dt * 24;
-          const swing = Math.sin(p.walkPhase) * 0.85;
-          p.leftLeg.rotation.x = swing;
-          p.rightLeg.rotation.x = -swing;
-          p.leftArm.rotation.x = -swing;
-          p.rightArm.rotation.x = swing;
+          p.walkPhase += dt * 15;
+          this._applyHumanWalk(p, p.walkPhase, 2.2);
+          // 異様な前傾姿勢で猛ダッシュ
+          p.chestPivot.rotation.x = 0.35;
         }
         continue;
       }
 
       if (p.climbState === "CLIMBING") {
         p.group.position.y += 3.0 * dt;
-        p.walkPhase += dt * 32;
-        const scurry = Math.sin(p.walkPhase) * 0.75;
-        p.leftLeg.rotation.x = scurry;
-        p.rightLeg.rotation.x = -scurry;
-        p.leftArm.rotation.x = -scurry;
-        p.rightArm.rotation.x = scurry;
-        p.group.position.x =
-          p.climbTargetX + Math.sin(p.walkPhase * 0.5) * 0.08;
+        p.walkPhase += dt * 22;
+        const s = Math.sin(p.walkPhase);
+
+        // 壁を掴んで這い上がる手足の屈伸
+        p.leftArm.shoulder.rotation.x = -2.4 + s * 0.65;
+        p.rightArm.shoulder.rotation.x = -2.4 - s * 0.65;
+        p.leftArm.elbow.rotation.x = -0.7 - Math.max(0, -s) * 0.6;
+        p.rightArm.elbow.rotation.x = -0.7 - Math.max(0, s) * 0.6;
+
+        p.leftLeg.hip.rotation.x = -0.65 - s * 0.55;
+        p.rightLeg.hip.rotation.x = -0.65 + s * 0.55;
+        p.leftLeg.knee.rotation.x = 0.95 + Math.max(0, s) * 0.65;
+        p.rightLeg.knee.rotation.x = 0.95 + Math.max(0, -s) * 0.65;
+
+        p.bodyRoot.rotation.z = s * 0.12;
+        p.group.position.x = p.climbTargetX + Math.sin(p.walkPhase * 0.5) * 0.1;
 
         if (p.group.position.y >= CONFIG.BREACH_HEIGHT) {
           this._removeAt(i);
@@ -350,7 +603,7 @@ export class PedestrianManager {
         continue;
       }
 
-      // 四つん這い変異（発生時にプレイヤーへ通知）
+      // 2. 四つん這い変異トリガー
       if (
         p.isAnomaly &&
         p.anomaly.crawler &&
@@ -358,52 +611,72 @@ export class PedestrianManager {
         p.lifeTime > 3.5
       ) {
         p.isCrawling = true;
-        p.torso.rotation.x = Math.PI / 2.2;
-        p.torso.position.y = 0.42;
-        p.headPivot.position.set(0, 0.52, 0.48);
-        p.headPivot.rotation.x = -0.35;
         if (onCrawlerTransformed) onCrawlerTransformed();
       }
 
+      // 3. 立ち止まり中（周囲を見回す微細な呼吸モーション）
       if (p.pauseTimer > 0) {
         p.pauseTimer -= dt;
+        p.chestPivot.rotation.x =
+          p.naturalPitch + Math.sin(p.lifeTime * 3.2) * 0.025;
         if (p.pauseTimer <= 0) {
+          this._resetPose(p);
           p.group.rotation.y = Math.atan2(p.dir.x, p.dir.z);
         }
         continue;
       }
 
+      // 4. 移動速度決定
       let speed = p.baseSpeed;
-      if (p.isCrawling) speed *= 2.1;
-      if (p.panicTimer > 0) {
+      let speedRatio = 1.0;
+      if (p.isCrawling) {
+        speed *= 2.15;
+        speedRatio = 2.0;
+      } else if (p.panicTimer > 0) {
         p.panicTimer -= dt;
-        speed *= 2.3;
+        speed *= 2.25;
+        speedRatio = 2.0;
       }
 
       p.group.position.addScaledVector(p.dir, speed * dt);
 
-      if (p.isAnomaly && p.anomaly.twitching) {
+      // 5. ポーズ・歩行アニメーション適用
+      if (p.isCrawling) {
+        p.walkPhase += dt * speed * 4.8;
+        this._applySpiderCrawl(p, p.walkPhase);
+      } else if (p.isAnomaly && p.anomaly.noLimbSwing) {
+        // 滑空歩行：関節が完全に硬直したまま無重力のように滑る
+        this._resetPose(p);
+      } else {
+        p.walkPhase += dt * speed * 2.85;
+        this._applyHumanWalk(p, p.walkPhase, speedRatio);
+      }
+
+      // 6. 関節痙攣（TWITCHER）：首が真横に折れ、片腕が不自然な角度に跳ね上がる
+      if (p.isAnomaly && p.anomaly.twitching && !p.isCrawling) {
         p.twitchTimer -= dt;
         if (p.twitchTimer <= 0) {
-          p.headPivot.rotation.z = (Math.random() > 0.5 ? 1 : -1) * 0.65;
-          p.torso.rotation.z = (Math.random() > 0.5 ? 1 : -1) * 0.25;
-          if (p.twitchTimer < -0.14) {
-            p.headPivot.rotation.z = 0;
-            p.torso.rotation.z = 0;
-            p.twitchTimer = 1.4 + Math.random() * 2.2;
+          const dir = p.twitchSide;
+          p.neckPivot.rotation.z = dir * 0.85;
+          p.headPivot.rotation.z = dir * 0.25;
+          p.chestPivot.rotation.z = -dir * 0.18;
+
+          if (dir > 0) {
+            p.leftArm.shoulder.rotation.set(-0.9, 0, 0.75);
+            p.leftArm.elbow.rotation.x = -1.45;
+          } else {
+            p.rightArm.shoulder.rotation.set(-0.9, 0, -0.75);
+            p.rightArm.elbow.rotation.x = -1.45;
+          }
+
+          if (p.twitchTimer < -0.22) {
+            p.twitchTimer = 1.3 + Math.random() * 2.1;
+            p.twitchSide = Math.random() > 0.5 ? 1 : -1;
           }
         }
       }
 
-      if (!(p.isAnomaly && p.anomaly.noLimbSwing)) {
-        p.walkPhase += dt * speed * (p.isCrawling ? 9.5 : 5.4);
-        const swing = Math.sin(p.walkPhase) * (p.isCrawling ? 0.85 : 0.55);
-        p.leftLeg.rotation.x = swing;
-        p.rightLeg.rotation.x = -swing;
-        p.leftArm.rotation.x = -swing * 0.8;
-        p.rightArm.rotation.x = swing * 0.8;
-      }
-
+      // マップ端で退場
       if (
         Math.abs(p.group.position.x) > 40 ||
         p.group.position.z < -13 ||
@@ -422,7 +695,8 @@ export class PedestrianManager {
   _removeAt(index) {
     const p = this.list[index];
     this.scene.remove(p.group);
-    p.mat.dispose();
+    p.coatMat.dispose();
+    p.pantsMat.dispose();
     this.list.splice(index, 1);
   }
 
