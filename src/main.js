@@ -17,7 +17,7 @@ const effects = new EffectsSystem(gameScene.scene);
 const pedestrians = new PedestrianManager(gameScene.scene, effects);
 const hud = new HUD();
 
-const TOOLS = ["DROP", "PEBBLE", "FLASH"];
+const TOOLS = ["RIFLE", "DROP", "PEBBLE", "FLASH"];
 
 const state = {
   running: false,
@@ -31,11 +31,18 @@ const state = {
   combo: 0,
   maxCombo: 0,
 
+  // [1] FPS狙撃銃ステータス
+  bullets: CONFIG.RIFLE_MAG_SIZE,
+  fireCooldown: 0,
+  isReloading: false,
+  reloadTimer: 0,
+
+  // [2] 落下物ステータス
   ammo: CONFIG.MAX_AMMO,
   ammoTimer: 0,
   ammoChargeRatio: 0,
 
-  tool: "DROP",
+  tool: "RIFLE",
   flashCooldown: 0,
   thermoEnergy: 100,
   thermoHeld: false,
@@ -59,27 +66,75 @@ const state = {
 
 const mouseNDC = new THREE.Vector2(0, 0);
 
-function showTemporaryGuide(text, level, duration = 3.2) {
+function showTemporaryGuide(text, level, duration = 3.0) {
   state.tempGuideText = text;
   state.tempGuideLevel = level;
   state.tempGuideTimer = duration;
 }
 
+function triggerSquareWarning(opts) {
+  sound.playSquareAlert();
+  hud.showSquareAlert(opts);
+}
+
 function handleGazeDetected() {
   sound.playGazeStinger();
-  hud.pushFeed(
-    "⚠ 緊急事態：異変がこちらに気づいた！赤いマーカー地点に落下物か閃光弾を撃ち込め！",
-    "warn",
-  );
+  triggerSquareWarning({
+    header: "⚠ EMERGENCY // GAZE DETECTED",
+    icon: "👁",
+    title: "視線に気づかれた！",
+    body: "異変が監視窓へ突進中！赤いマーカー地点を[1]狙撃銃か[4]閃光弾で阻止せよ！",
+    tone: "red",
+    duration: 2800,
+  });
 }
 
 function handleDeafDetected() {
   showTemporaryGuide(
-    "？ 音に完全無反応な個体がいる ➔ 動かない個体を【落下物 [1]】で始末せよ！",
+    "？ 音に完全無反応な個体がいる ➔ 動かない個体を【狙撃銃 [1]】で撃ち抜け！",
     "alert",
-    3.5,
+    3.4,
   );
   hud.pushFeed("検知：小石の物音に反応しない個体が範囲内にいます");
+}
+
+function awardAnomalyKill(anomaly, isHeadshot = false) {
+  state.kills += 1;
+  state.combo += 1;
+  state.maxCombo = Math.max(state.maxCombo, state.combo);
+
+  const multiplier = 1 + (state.combo - 1) * CONFIG.COMBO_STEP;
+  const base =
+    CONFIG.SCORE_ANOMALY + (isHeadshot ? CONFIG.SCORE_HEADSHOT_BONUS : 0);
+  const gained = Math.round(base * multiplier);
+  state.score += gained;
+
+  const hsTag = isHeadshot ? "🎯 HEADSHOT! " : "";
+  const comboTag =
+    state.combo >= 2 ? ` [${state.combo} COMBO x${multiplier.toFixed(2)}]` : "";
+  hud.pushFeed(
+    `${hsTag}始末成功【${anomaly.name}】(+${gained})${comboTag}`,
+    isHeadshot ? "gold" : "normal",
+  );
+}
+
+function registerCivilianMistake() {
+  state.mistakes += 1;
+  state.combo = 0;
+  state.score = Math.max(0, state.score + CONFIG.SCORE_CIVILIAN_PENALTY);
+
+  triggerSquareWarning({
+    header: `⚠ CIVILIAN CASUALTY (${state.mistakes}/${CONFIG.MAX_MISTAKES})`,
+    icon: "✕",
+    title: "一般人を誤射した！",
+    body: "コンボが消滅した。一般人への被害が限界に達すると任務即終了となる！",
+    tone: "red",
+    duration: 2400,
+  });
+
+  if (state.mistakes >= CONFIG.MAX_MISTAKES) {
+    endShift("MISTAKES");
+  }
 }
 
 const traps = new TrapManager(gameScene.scene, sound, (impactPoint) => {
@@ -89,51 +144,93 @@ const traps = new TrapManager(gameScene.scene, sound, (impactPoint) => {
   effects.spawnImpactExplosion(impactPoint, anomaliesHit.length > 0);
 
   sound.playImpact(anomaliesHit.length > 0, civiliansHit.length > 0);
-  gameScene.triggerShake(anomaliesHit.length > 0 ? 0.55 : 0.25, 0.24);
-  hud.triggerFlash(0.35);
+  gameScene.triggerShake(anomaliesHit.length > 0 ? 0.65 : 0.3, 0.26);
+  hud.triggerFlash(0.38);
   state.hitstopTimer = CONFIG.HITSTOP_DURATION;
 
   if (anomaliesHit.length >= 2) {
     const bonus = CONFIG.SCORE_MULTI_KILL_BONUS * (anomaliesHit.length - 1);
     state.score += bonus;
     hud.pushFeed(
-      `★ DOUBLE KILL! ${anomaliesHit.length}体同時始末ボーナス (+${bonus})`,
+      `★ MULTI KILL! ${anomaliesHit.length}体同時始末ボーナス (+${bonus})`,
       "gold",
     );
   }
 
-  anomaliesHit.forEach((anomaly) => {
-    state.kills += 1;
-    state.combo += 1;
-    state.maxCombo = Math.max(state.maxCombo, state.combo);
-
-    const multiplier = 1 + (state.combo - 1) * CONFIG.COMBO_STEP;
-    const gained = Math.round(CONFIG.SCORE_ANOMALY * multiplier);
-    state.score += gained;
-
-    const comboTag =
-      state.combo >= 2
-        ? ` [${state.combo} COMBO x${multiplier.toFixed(2)}]`
-        : "";
-    hud.pushFeed(
-      `始末成功【${anomaly.name}】— ${anomaly.detail} (+${gained})${comboTag}`,
-    );
-  });
-
-  civiliansHit.forEach(() => {
-    state.mistakes += 1;
-    state.combo = 0;
-    state.score = Math.max(0, state.score + CONFIG.SCORE_CIVILIAN_PENALTY);
-    hud.pushFeed(
-      `警告: 一般人を巻き込みました！コンボ消滅 (${state.mistakes}/${CONFIG.MAX_MISTAKES})`,
-      "warn",
-    );
-  });
-
-  if (state.mistakes >= CONFIG.MAX_MISTAKES) {
-    endShift("MISTAKES");
-  }
+  anomaliesHit.forEach((anomaly) => awardAnomalyKill(anomaly, false));
+  civiliansHit.forEach(() => registerCivilianMistake());
 });
+
+function startReload() {
+  if (state.isReloading || state.bullets >= CONFIG.RIFLE_MAG_SIZE) return;
+  state.isReloading = true;
+  state.reloadTimer = CONFIG.RIFLE_RELOAD_TIME;
+  sound.playReload();
+  showTemporaryGuide(
+    "🔄 狙撃銃リロード中... (1.5秒)",
+    "info",
+    CONFIG.RIFLE_RELOAD_TIME,
+  );
+}
+
+function fireRifle() {
+  if (state.isReloading) return;
+  if (state.fireCooldown > 0) return;
+  if (state.bullets <= 0) {
+    sound.playEmptyClick();
+    startReload();
+    return;
+  }
+
+  state.bullets -= 1;
+  state.fireCooldown = CONFIG.RIFLE_FIRE_COOLDOWN;
+
+  const shootableMeshes = pedestrians.getShootableMeshes();
+  const hitInfo = gameScene.raycastBullet(mouseNDC, shootableMeshes);
+  const targetPoint = hitInfo ? hitInfo.point : new THREE.Vector3(0, 0, -20);
+
+  let hitOutcome = { result: "NONE" };
+  if (hitInfo && hitInfo.type === "PEDESTRIAN") {
+    hitOutcome = pedestrians.hitByBullet(hitInfo.ped, hitInfo.part);
+  }
+
+  const isHeadshot = hitOutcome.result === "KILLED" && hitOutcome.isHeadshot;
+  const hitType = isHeadshot
+    ? "HEAD"
+    : hitOutcome.result !== "NONE"
+      ? "BODY"
+      : "NONE";
+
+  // FPS銃声・リコイル・マズルフラッシュ・薬莢排出・トレーサー
+  sound.playGunshot(isHeadshot);
+  gameScene.triggerWeaponRecoil();
+  gameScene.triggerShake(isHeadshot ? 0.42 : 0.22, isHeadshot ? 0.2 : 0.12);
+  hud.triggerFlash(isHeadshot ? 0.28 : 0.12);
+
+  const { muzzlePos, right } = gameScene.getMuzzleWorldData();
+  effects.spawnBulletShot(muzzlePos, targetPoint, right, hitType);
+
+  // 銃声に驚いて周囲の歩行者がパニック反応
+  pedestrians.triggerPanic(targetPoint, handleGazeDetected);
+
+  if (hitOutcome.result === "KILLED") {
+    state.hitstopTimer = isHeadshot
+      ? CONFIG.HITSTOP_DURATION * 1.3
+      : CONFIG.HITSTOP_DURATION * 0.7;
+    awardAnomalyKill(hitOutcome.anomaly, isHeadshot);
+  } else if (hitOutcome.result === "STAGGERED") {
+    hud.pushFeed(
+      `命中！【${hitOutcome.anomaly.name}】が正体を露呈して怯んだ — 追撃せよ！`,
+    );
+  } else if (hitOutcome.result === "CIVILIAN") {
+    registerCivilianMistake();
+  }
+
+  // 最後の1発を撃ち切ったら自動リロード開始
+  if (state.bullets === 0 && state.running) {
+    startReload();
+  }
+}
 
 function setTool(toolName) {
   state.tool = toolName;
@@ -145,6 +242,7 @@ function startShift() {
   pedestrians.reset();
   traps.reset();
   effects.reset();
+  hud.hideSquareAlert();
   gameScene.setClimberTarget(null);
   gameScene.setBlackout(false);
 
@@ -158,6 +256,11 @@ function startShift() {
   state.mistakes = 0;
   state.combo = 0;
   state.maxCombo = 0;
+
+  state.bullets = CONFIG.RIFLE_MAG_SIZE;
+  state.fireCooldown = 0;
+  state.isReloading = false;
+  state.reloadTimer = 0;
 
   state.ammo = CONFIG.MAX_AMMO;
   state.ammoTimer = 0;
@@ -174,7 +277,7 @@ function startShift() {
   state.blackoutTimer = 0;
   state.rushTriggered = false;
 
-  setTool("DROP");
+  setTool("RIFLE");
 
   pedestrians.spawn(false);
   pedestrians.spawn(false);
@@ -182,18 +285,18 @@ function startShift() {
 
   hud.hideOverlay();
   hud.pushFeed(
-    `NIGHT ${state.shiftLevel} 監視開始 // [3] 閃光弾で周囲の異変を一時硬直＆正体暴露可能`,
+    `NIGHT ${state.shiftLevel} 監視開始 // [1]狙撃銃で頭部を撃ち抜け（右クリック長押しでスコープ）`,
   );
 }
 
 function calculateRank() {
   if (
     state.mistakes === 0 &&
-    state.kills >= 9 + state.shiftLevel &&
+    state.kills >= 10 + state.shiftLevel &&
     state.escaped <= 2
   )
     return "S";
-  if (state.mistakes <= 1 && state.kills >= 6 + state.shiftLevel) return "A";
+  if (state.mistakes <= 1 && state.kills >= 7 + state.shiftLevel) return "A";
   if (state.kills >= 4) return "B";
   return "C";
 }
@@ -204,6 +307,7 @@ function endShift(reason) {
   state.blackoutActive = false;
   state.isZooming = false;
   terrorVignette.style.opacity = "0";
+  hud.hideSquareAlert();
   gameScene.setBlackout(false);
   gameScene.setClimberTarget(null);
 
@@ -255,15 +359,20 @@ window.addEventListener("mousedown", (e) => {
     return;
   }
   if (e.button === 0) {
+    if (state.tool === "RIFLE") {
+      fireRifle();
+      return;
+    }
+
     const point = gameScene.raycastGround(mouseNDC);
     if (!point) return;
 
     if (state.tool === "DROP") {
       if (state.ammo <= 0) {
         showTemporaryGuide(
-          "⏳ 落下物リロード中！ストックが回復するまで待て（[3]閃光弾で時間稼ぎ可能）",
+          "⏳ 落下物リロード中！[1]狙撃銃で対応せよ",
           "alert",
-          1.8,
+          1.6,
         );
         return;
       }
@@ -301,9 +410,9 @@ window.addEventListener("mousedown", (e) => {
           "gold",
         );
         showTemporaryGuide(
-          "⚡ 緊急阻止成功！地上で硬直している異変を【落下物 [1]】で始末せよ！",
+          "⚡ 緊急阻止成功！硬直した異変を【狙撃銃 [1]】で撃ち抜け！",
           "info",
-          3.6,
+          3.4,
         );
       } else if (exposedCount > 0) {
         hud.pushFeed(
@@ -311,16 +420,15 @@ window.addEventListener("mousedown", (e) => {
           "gold",
         );
         showTemporaryGuide(
-          `⚡ ${exposedCount}体の異変を硬直＆暴露！赤く光る個体を【落下物 [1]】で一掃せよ！`,
+          `⚡ ${exposedCount}体の異変が硬直！赤く光る個体を【狙撃銃 [1]】で一掃せよ！`,
           "info",
-          3.6,
+          3.4,
         );
       } else {
         hud.pushFeed("閃光弾炸裂：範囲内に異変はいませんでした");
       }
 
-      // 閃光弾使用後はすぐ落下物を落とせるよう自動で [1] に戻す
-      setTool("DROP");
+      setTool("RIFLE");
     }
   }
 });
@@ -340,9 +448,11 @@ window.addEventListener("wheel", (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
-  if (e.code === "Digit1") setTool("DROP");
-  if (e.code === "Digit2") setTool("PEBBLE");
-  if (e.code === "Digit3") setTool("FLASH");
+  if (e.code === "Digit1") setTool("RIFLE");
+  if (e.code === "Digit2") setTool("DROP");
+  if (e.code === "Digit3") setTool("PEBBLE");
+  if (e.code === "Digit4") setTool("FLASH");
+  if (e.code === "KeyR" && state.running) startReload();
   if (e.code === "Space") {
     e.preventDefault();
     state.thermoHeld = true;
@@ -363,7 +473,7 @@ function animate(now) {
   lastTime = now;
 
   gameScene.raycastGround(mouseNDC);
-  gameScene.update(dt, mouseNDC, state.isZooming);
+  gameScene.update(dt, mouseNDC, state.isZooming, state.tool);
 
   if (state.running) {
     if (state.hitstopTimer > 0) {
@@ -381,7 +491,19 @@ function animate(now) {
       return;
     }
 
-    // 1. 落下物ストックのリチャージ
+    // 1. 狙撃銃のクールダウン＆リロード進行
+    if (state.fireCooldown > 0) {
+      state.fireCooldown = Math.max(0, state.fireCooldown - dt);
+    }
+    if (state.isReloading) {
+      state.reloadTimer -= dt;
+      if (state.reloadTimer <= 0) {
+        state.isReloading = false;
+        state.bullets = CONFIG.RIFLE_MAG_SIZE;
+      }
+    }
+
+    // 2. 落下物ストックのリチャージ
     if (state.ammo < CONFIG.MAX_AMMO) {
       state.ammoTimer += dt;
       state.ammoChargeRatio = Math.min(
@@ -398,22 +520,25 @@ function animate(now) {
       state.ammoChargeRatio = 0;
     }
 
-    // 2. 閃光弾クールダウン
+    // 3. 閃光弾クールダウン
     if (state.flashCooldown > 0) {
       state.flashCooldown = Math.max(0, state.flashCooldown - dt);
     }
 
-    // 3. 突発イベント
+    // 4. 突発イベント（停電＆通行ラッシュ）
     if (!state.blackoutTriggered && state.timeLeft <= 46) {
       state.blackoutTriggered = true;
       state.blackoutActive = true;
       state.blackoutTimer = 7.5;
       gameScene.setBlackout(true);
-      sound.playThermo(false);
-      hud.pushFeed(
-        "⚡ 突発イベント：街灯がショートして停電！サーモや[3]閃光弾で異変を暴け！",
-        "warn",
-      );
+      triggerSquareWarning({
+        header: "⚡ POWER OUTAGE // BLACKOUT",
+        icon: "⚡",
+        title: "街灯電力喪失（停電）",
+        body: "視界が暗転した！[SPACE]サーモレンズと[4]閃光弾で暗闇の異変を炙り出せ！",
+        tone: "amber",
+        duration: 2500,
+      });
     }
 
     if (state.blackoutActive) {
@@ -433,7 +558,7 @@ function animate(now) {
       );
     }
 
-    // 4. サーモレンズ管理
+    // 5. サーモレンズ管理
     const prevThermo = state.thermoActive;
     if (state.thermoHeld && !state.thermoOverheated && state.thermoEnergy > 0) {
       state.thermoActive = true;
@@ -459,7 +584,7 @@ function animate(now) {
       sound.playThermo(state.thermoActive);
     }
 
-    // 5. スポーン制御
+    // 6. スポーン制御
     const difficultyBoost = Math.max(0.55, 1 - (state.shiftLevel - 1) * 0.12);
     const rushFactor = state.timeLeft <= 22 ? 0.58 : 1.0;
     const anomalyRatio = Math.min(
@@ -485,18 +610,20 @@ function animate(now) {
       },
       onCrawlerTransformed: () => {
         showTemporaryGuide(
-          "！ 異常変異：四つん這いで高速移動する個体が現れた ➔ [3]閃光弾で止めるか【落下物 [1]】で潰せ！",
+          "！ 異常変異：四つん這いで高速移動する個体が現れた ➔ [1]狙撃銃か[4]閃光弾で止めろ！",
           "alert",
-          3.5,
+          3.4,
         );
       },
       onInfection: () => {
-        showTemporaryGuide(
-          "☣ 感染発生：擬態者が一般人に接触して異変へすり替えた！増殖する前に始末せよ！",
-          "warn",
-          3.6,
-        );
-        hud.pushFeed("☣ 警告：一般人が「何か」にすり替えられました！", "warn");
+        triggerSquareWarning({
+          header: "☣ BIO-MIMIC INFECTION",
+          icon: "☣",
+          title: "接触感染が発生！",
+          body: "擬態者が一般人に接触して異変へすり替えた！増殖する前に排除せよ！",
+          tone: "red",
+          duration: 2400,
+        });
       },
       onWindowBreached: () => {
         sound.playGlassShatter();
@@ -506,7 +633,7 @@ function animate(now) {
       },
     });
 
-    // 6. 行動ガイドの優先度更新
+    // 7. 行動ガイドの優先度更新
     const climberTarget = pedestrians.getActiveClimberTarget();
     gameScene.setClimberTarget(climberTarget);
 
@@ -515,7 +642,7 @@ function animate(now) {
         0.55 + Math.sin(now * 0.015) * 0.35,
       );
       hud.setActionGuide(
-        "⚠ 緊急：視線に気づかれた！赤いマーカー地点へ【落下物 [1]】か【閃光弾 [3]】を撃ち込め！",
+        "⚠ 緊急：視線に気づかれた！赤いマーカー地点を【狙撃銃 [1]】か【閃光弾 [4]】で撃ち抜け！",
         "warn",
       );
     } else {
@@ -525,18 +652,17 @@ function animate(now) {
         hud.setActionGuide(state.tempGuideText, state.tempGuideLevel);
       } else if (state.blackoutActive) {
         hud.setActionGuide(
-          "⚡ 停電発生中！[SPACE]サーモレンズや[3]閃光弾で暗闇の異変を見抜け！",
+          "⚡ 停電発生中！[SPACE]サーモレンズや[4]閃光弾で暗闇の異変を見抜け！",
           "alert",
         );
       } else if (state.thermoActive && pedestrians.hasColdAnomalyVisible()) {
         hud.setActionGuide(
-          "❄ サーモ検知：青く光る無体温の個体がいる ➔【落下物 [1]】で始末せよ！",
+          "❄ サーモ検知：青く光る無体温の個体がいる ➔【狙撃銃 [1]】で頭部を撃ち抜け！",
           "info",
         );
       } else {
-        const flashHint = state.flashCooldown <= 0 ? "／ [3]閃光弾 READY" : "";
         hud.setActionGuide(
-          `観察中（室外機 ${state.ammo}/${CONFIG.MAX_AMMO} ${flashHint}）：違和感・接触感染を見極めて始末せよ`,
+          `観察中（弾数 ${state.bullets}/${CONFIG.RIFLE_MAG_SIZE} ／ 室外機 ${state.ammo}/${CONFIG.MAX_AMMO}）：違和感を見極めて排除せよ`,
           "normal",
         );
       }

@@ -16,6 +16,16 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
+  <!-- スナイパースコープオーバーレイ（右クリックズーム時） -->
+  <div id="sniper-scope" class="hidden">
+    <div class="scope-ring">
+      <div class="scope-cross-h"></div>
+      <div class="scope-cross-v"></div>
+      <div class="scope-dot"></div>
+      <div class="scope-telemetry">OPTIC 4.0x // PINPOINT MODE</div>
+    </div>
+  </div>
+
   <!-- 画面フィルター＆ホラー演出 -->
   <div id="thermo-overlay" class="hidden"></div>
   <div id="blackout-overlay" class="hidden"></div>
@@ -23,6 +33,18 @@
   <div id="glass-crack" class="hidden"></div>
   <div id="flash-overlay"></div>
   <div class="vignette"></div>
+
+  <!-- 真四角に近い中央緊急警告ポップアップ -->
+  <div id="square-alert" class="hidden">
+    <div class="sq-corner tl"></div>
+    <div class="sq-corner tr"></div>
+    <div class="sq-corner bl"></div>
+    <div class="sq-corner br"></div>
+    <div id="sq-header" class="sq-header">⚠ CRITICAL WARNING</div>
+    <div id="sq-icon" class="sq-icon">!</div>
+    <div id="sq-title" class="sq-title">異常事態発生</div>
+    <div id="sq-body" class="sq-body">対象を即座に排除せよ</div>
+  </div>
 
   <!-- HUD -->
   <div id="hud">
@@ -50,24 +72,40 @@
       </div>
     </div>
 
-    <!-- 真ん中上部：行動ガイド＆ポップアップ通知 -->
+    <!-- 真ん中上部：常時行動ガイド＆通常ヒット通知 -->
     <div id="center-alerts">
       <div id="action-guide" class="guide-normal">
-        観察中：歩き方・影・体温に違和感のある個体を【落下物 [1]】で始末せよ
+        観察中：歩き方・影・体温に違和感のある個体を【狙撃銃 [1]】で撃ち抜け
       </div>
       <div id="feed-log"></div>
     </div>
 
-    <!-- 下部：ツール（3スロット）＆サーモゲージ -->
+    <!-- 下部：4種ツールスロット＆サーモゲージ -->
     <div class="hud-bottom">
       <div class="tool-dock">
-        <div id="tool-drop" class="tool-slot active">
+        <div id="tool-rifle" class="tool-slot active">
           <div class="tool-title">
-            <span class="key">[1]</span> 落下物 (DROP)
+            <span class="key">[1]</span> 狙撃銃 (RIFLE) <span id="rifle-status" class="status-badge ready">6 / 6</span>
+          </div>
+          <div class="ammo-row">
+            <div id="bullet-pips" class="ammo-pips">
+              <span class="b-pip ready"></span>
+              <span class="b-pip ready"></span>
+              <span class="b-pip ready"></span>
+              <span class="b-pip ready"></span>
+              <span class="b-pip ready"></span>
+              <span class="b-pip ready"></span>
+            </div>
+            <span class="reload-hint">[R]装填</span>
+          </div>
+        </div>
+
+        <div id="tool-drop" class="tool-slot">
+          <div class="tool-title">
+            <span class="key">[2]</span> 落下物 (DROP)
           </div>
           <div class="ammo-row">
             <div id="ammo-pips" class="ammo-pips">
-              <span class="pip ready"></span>
               <span class="pip ready"></span>
               <span class="pip ready"></span>
             </div>
@@ -79,14 +117,14 @@
 
         <div id="tool-pebble" class="tool-slot">
           <div class="tool-title">
-            <span class="key">[2]</span> 小石誘導 (LURE)
+            <span class="key">[3]</span> 小石誘導 (LURE)
           </div>
-          <div class="tool-sub">音で反応・視線をテスト</div>
+          <div class="tool-sub">音で反応テスト</div>
         </div>
 
         <div id="tool-flash" class="tool-slot">
           <div class="tool-title">
-            <span class="key">[3]</span> 閃光弾 (FLASH) <span id="flash-status" class="flash-badge ready">READY</span>
+            <span class="key">[4]</span> 閃光弾 (FLASH) <span id="flash-status" class="status-badge ready">READY</span>
           </div>
           <div class="flash-track">
             <div id="flash-cd-bar"></div>
@@ -105,7 +143,7 @@
       </div>
 
       <div class="controls-hint">
-        左クリック: 実行 / 右クリック長押し: 高倍率ズーム / ホイール or 1・2・3: 切替 / SPACE長押し: サーモ
+        左クリック: 射撃・実行 / 右クリック長押し: スコープ覗き込み / 1〜4 or ホイール: 切替 / R: リロード / SPACE: サーモ
       </div>
     </div>
   </div>
@@ -116,8 +154,8 @@
       <div id="overlay-tag" class="tag">OBSERVATION POST // 14F</div>
       <h1 id="overlay-title">WINDOW WATCHER</h1>
       <p id="overlay-desc">
-        深夜の大通りに紛れ込んだ「人間ではない何か」を見極め、頭上から始末せよ。<br />
-        切り札の<strong>[3] 閃光弾</strong>は周囲の異変を一時硬直させ、正体を暴き出す。
+        深夜の大通りに紛れ込んだ「人間ではない何か」を見極め、窓辺から狙撃・始末せよ。<br />
+        <strong>[1] 狙撃銃</strong>で頭部を撃ち抜けば一撃で排除できる。一般人への誤射は厳禁だ。
       </p>
       <div id="overlay-stats"></div>
       <button id="start-btn">監視を開始する</button>

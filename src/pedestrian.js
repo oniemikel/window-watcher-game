@@ -74,28 +74,28 @@ export class PedestrianManager {
     neckPivot.add(headPivot);
 
     const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.155, 14, 14),
+      new THREE.SphereGeometry(0.165, 14, 14),
       coatMat,
     );
-    head.scale.set(0.88, 1.08, 0.96);
+    head.scale.set(0.92, 1.12, 0.98);
     head.castShadow = castShadow;
 
     const faceShadow = new THREE.Mesh(
       new THREE.BoxGeometry(0.17, 0.048, 0.05),
       this.faceShadowMat,
     );
-    faceShadow.position.set(0, 0.015, 0.135);
+    faceShadow.position.set(0, 0.015, 0.14);
 
     const leftEye = new THREE.Mesh(
       new THREE.SphereGeometry(0.032, 6, 6),
       this.eyeMat,
     );
-    leftEye.position.set(-0.052, 0.015, 0.155);
+    leftEye.position.set(-0.052, 0.015, 0.16);
     const rightEye = new THREE.Mesh(
       new THREE.SphereGeometry(0.032, 6, 6),
       this.eyeMat,
     );
-    rightEye.position.set(0.052, 0.015, 0.155);
+    rightEye.position.set(0.052, 0.015, 0.16);
     const eyesGroup = new THREE.Group();
     eyesGroup.add(leftEye, rightEye);
     eyesGroup.visible = false;
@@ -130,7 +130,7 @@ export class PedestrianManager {
       foreArm.castShadow = castShadow;
       elbow.add(foreArm);
 
-      return { shoulder, elbow };
+      return { shoulder, elbow, upperArm, foreArm };
     };
 
     const leftArm = createArm(1);
@@ -169,11 +169,22 @@ export class PedestrianManager {
       shoe.castShadow = castShadow;
       knee.add(shoe);
 
-      return { hip, knee };
+      return { hip, knee, thigh, shin };
     };
 
     const leftLeg = createLeg(1);
     const rightLeg = createLeg(-1);
+
+    // FPS射撃判定用のメッシュリスト（頭部を最優先）
+    const hitMeshes = [
+      head,
+      chest,
+      pelvis,
+      leftArm.upperArm,
+      rightArm.upperArm,
+      leftLeg.thigh,
+      rightLeg.thigh,
+    ];
 
     return {
       group,
@@ -183,11 +194,13 @@ export class PedestrianManager {
       chestPivot,
       neckPivot,
       headPivot,
+      headMesh: head,
       eyesGroup,
       leftArm,
       rightArm,
       leftLeg,
       rightLeg,
+      hitMeshes,
     };
   }
 
@@ -256,7 +269,7 @@ export class PedestrianManager {
     const naturalPitch = 0.04 + Math.random() * 0.07;
     const naturalNeckTilt = (Math.random() - 0.5) * 0.08;
 
-    this.list.push({
+    const ped = {
       ...rig,
       coatColor: outfit.coat,
       pantsColor: outfit.pants,
@@ -264,6 +277,7 @@ export class PedestrianManager {
       naturalNeckTilt,
       isAnomaly,
       anomaly,
+      hp: 2,
       dir: route.dir.clone(),
       baseSpeed: 1.95 + Math.random() * 0.8,
       walkPhase: Math.random() * Math.PI * 2,
@@ -279,7 +293,80 @@ export class PedestrianManager {
       climbTimer: 0,
       climbTargetX: 0,
       infectCooldown: 2.0,
+    };
+
+    // レイキャスト逆引き用の参照をメッシュに紐付け
+    rig.hitMeshes.forEach((m) => {
+      m.userData = {
+        ped,
+        part: m === rig.headMesh ? "HEAD" : "BODY",
+      };
     });
+
+    this.list.push(ped);
+  }
+
+  getShootableMeshes() {
+    const meshes = [];
+    for (const p of this.list) {
+      for (const m of p.hitMeshes) {
+        meshes.push(m);
+      }
+    }
+    return meshes;
+  }
+
+  // FPS銃撃の着弾判定（頭部一撃即死 / 胴体2発・1発目で正体暴露＆ひるみ）
+  hitByBullet(ped, part) {
+    const idx = this.list.indexOf(ped);
+    if (idx === -1) return { result: "NONE" };
+
+    const isHeadshot = part === "HEAD";
+
+    // 一般人に誤射した場合
+    if (!ped.isAnomaly) {
+      this.effects.spawnShatter(ped.group.position, false, isHeadshot);
+      this.effects.spawnPaintSplat(ped.group.position);
+      this._removeAt(idx);
+      return { result: "CIVILIAN" };
+    }
+
+    // 異変に命中した場合
+    const damage = isHeadshot || ped.exposed ? 2 : 1;
+    ped.hp -= damage;
+
+    if (ped.hp <= 0) {
+      const anomaly = ped.anomaly;
+      this.effects.spawnShatter(ped.group.position, true, isHeadshot);
+      this._removeAt(idx);
+      return {
+        result: "KILLED",
+        isHeadshot,
+        anomaly,
+      };
+    }
+
+    // 胴体に1発目命中：正体を露呈させてひるませ、壁登りも中断
+    ped.exposed = true;
+    ped.eyesGroup.visible = true;
+    ped.stunTimer = 1.6;
+    if (ped.climbState !== "NONE") {
+      ped.climbState = "NONE";
+      ped.group.position.y = 0.24;
+      ped.group.position.z = Math.min(
+        ped.group.position.z,
+        CONFIG.WALL_Z - 1.2,
+      );
+      ped.group.rotation.set(0, Math.atan2(ped.dir.x, ped.dir.z), 0);
+    }
+    this._resetPose(ped);
+    ped.chestPivot.rotation.x = -0.32;
+    ped.neckPivot.rotation.z = 0.42;
+
+    return {
+      result: "STAGGERED",
+      anomaly: ped.anomaly,
+    };
   }
 
   _infectCivilian(victim, onInfection) {
@@ -306,7 +393,6 @@ export class PedestrianManager {
     for (const p of this.list) {
       if (!enabled) {
         if (p.exposed && p.isAnomaly) {
-          // 閃光弾で正体を暴かれた異変は、通常視界でも赤紫の輪郭発光が残る
           p.coatMat.color.setHex(0xf43f5e);
           p.coatMat.emissive.setHex(0x881337);
           p.pantsMat.color.setHex(0x4c0519);
@@ -441,7 +527,6 @@ export class PedestrianManager {
     if (onGazeDetected) onGazeDetected();
   }
 
-  // [3] 閃光弾：周囲の異変を一時硬直させて正体を暴き、壁登りも強制阻止する
   reactToFlashbang(point) {
     let exposedCount = 0;
     let climberStopped = false;
@@ -458,7 +543,6 @@ export class PedestrianManager {
         p.stunTimer = CONFIG.FLASH_STUN_DURATION;
         p.eyesGroup.visible = true;
 
-        // 壁登り中だった場合は地上へ叩き落として強制解除
         if (p.climbState !== "NONE") {
           climberStopped = true;
           p.climbState = "NONE";
@@ -470,7 +554,6 @@ export class PedestrianManager {
           p.group.rotation.set(0, Math.atan2(p.dir.x, p.dir.z), 0);
         }
 
-        // 正体を暴かれた悶絶・硬直ポーズ
         this._resetPose(p);
         p.isCrawling = false;
         p.chestPivot.rotation.x = -0.22;
@@ -480,7 +563,6 @@ export class PedestrianManager {
         p.leftArm.elbow.rotation.x = -1.25;
         p.rightArm.elbow.rotation.x = -1.25;
       } else {
-        // 一般人：眩しさに驚いて少し立ち止まるだけ（正体暴露なし）
         p.pauseTimer = Math.max(p.pauseTimer, 1.2);
         this._resetPose(p);
         p.leftArm.shoulder.rotation.set(-1.25, 0, 0.25);
@@ -560,10 +642,10 @@ export class PedestrianManager {
       if (horizDist <= CONFIG.TRAP_RADIUS && p.group.position.y < 10) {
         if (p.isAnomaly) {
           anomaliesHit.push(p.anomaly);
-          this.effects.spawnShatter(p.group.position, true);
+          this.effects.spawnShatter(p.group.position, true, false);
         } else {
           civiliansHit.push(p);
-          this.effects.spawnShatter(p.group.position, false);
+          this.effects.spawnShatter(p.group.position, false, false);
           this.effects.spawnPaintSplat(p.group.position);
         }
         this._removeAt(i);
@@ -602,7 +684,6 @@ export class PedestrianManager {
       const p = this.list[i];
       p.lifeTime += dt;
 
-      // 0. 閃光弾による硬直状態（小刻みに痙攣しながら完全停止）
       if (p.stunTimer > 0) {
         p.stunTimer -= dt;
         p.bodyRoot.position.x = (Math.random() - 0.5) * 0.08;

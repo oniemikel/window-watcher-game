@@ -38,6 +38,9 @@ export class GameScene {
     this.shakeIntensity = 0;
     this.elapsed = 0;
 
+    this.recoilKick = 0;
+    this.muzzleFlashTimer = 0;
+
     this.streetSpots = [];
     this.lampBulbs = [];
     this.lampCones = [];
@@ -48,8 +51,132 @@ export class GameScene {
     this._buildRain();
     this._buildReticle();
     this._buildAlertMarker();
+    this._buildFirstPersonRifle();
 
     window.addEventListener("resize", () => this._onResize());
+  }
+
+  // 一人称FPS用の精密ライフルモデルをカメラに装着
+  _buildFirstPersonRifle() {
+    this.weaponGroup = new THREE.Group();
+    this.weaponGroup.position.set(0.32, -0.25, -0.58);
+    this.camera.add(this.weaponGroup);
+
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      metalness: 0.82,
+      roughness: 0.28,
+    });
+    const polymerMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      metalness: 0.25,
+      roughness: 0.72,
+    });
+    const lensMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    // レシーバー本体
+    const receiver = new THREE.Mesh(
+      new THREE.BoxGeometry(0.068, 0.085, 0.44),
+      polymerMat,
+    );
+    receiver.position.set(0, 0, 0.04);
+    this.weaponGroup.add(receiver);
+
+    // 長銃身（バレル）＆サプレッサー
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.015, 0.018, 0.56, 12),
+      metalMat,
+    );
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.018, -0.44);
+    this.weaponGroup.add(barrel);
+
+    const suppressor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.024, 0.2, 12),
+      polymerMat,
+    );
+    suppressor.rotation.x = Math.PI / 2;
+    suppressor.position.set(0, 0.018, -0.78);
+    this.weaponGroup.add(suppressor);
+
+    // スナイパースコープ筒
+    const scopeTube = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.022, 0.28, 12),
+      metalMat,
+    );
+    scopeTube.rotation.x = Math.PI / 2;
+    scopeTube.position.set(0, 0.075, -0.02);
+    this.weaponGroup.add(scopeTube);
+
+    const scopeLens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.02, 12),
+      lensMat,
+    );
+    scopeLens.position.set(0, 0.075, 0.122);
+    this.weaponGroup.add(scopeLens);
+
+    // 銃口フラッシュオブジェクト
+    this.muzzleAnchor = new THREE.Object3D();
+    this.muzzleAnchor.position.set(0, 0.018, -0.9);
+    this.weaponGroup.add(this.muzzleAnchor);
+
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+    });
+    this.muzzleMesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.11, 0),
+      flashMat,
+    );
+    this.muzzleMesh.scale.set(1.2, 1.2, 2.6);
+    this.muzzleMesh.visible = false;
+    this.muzzleAnchor.add(this.muzzleMesh);
+  }
+
+  triggerWeaponRecoil() {
+    this.recoilKick = 1.0;
+    this.muzzleFlashTimer = 0.065;
+    this.muzzleMesh.visible = true;
+    this.muzzleMesh.rotation.z = Math.random() * Math.PI * 2;
+  }
+
+  getMuzzleWorldData() {
+    this.camera.updateMatrixWorld(true);
+    const muzzlePos = new THREE.Vector3();
+    this.muzzleAnchor.getWorldPosition(muzzlePos);
+
+    const right = new THREE.Vector3(1, 0, 0)
+      .applyQuaternion(this.camera.quaternion)
+      .normalize();
+    return { muzzlePos, right };
+  }
+
+  // FPSピンポイント射撃：歩行者3Dメッシュ（頭・胴体）＋地面へのレイキャスト
+  raycastBullet(mouseNDC, pedestrianMeshes) {
+    this.raycaster.setFromCamera(mouseNDC, this.camera);
+
+    const pedHits = this.raycaster.intersectObjects(pedestrianMeshes, false);
+    if (pedHits.length > 0) {
+      const hit = pedHits[0];
+      return {
+        type: "PEDESTRIAN",
+        ped: hit.object.userData.ped,
+        part: hit.object.userData.part,
+        point: hit.point,
+      };
+    }
+
+    const groundHits = this.raycaster.intersectObject(this.groundPlane);
+    if (groundHits.length > 0) {
+      return {
+        type: "GROUND",
+        point: groundHits[0].point,
+      };
+    }
+
+    return null;
   }
 
   _createAsphaltTextures() {
@@ -386,30 +513,29 @@ export class GameScene {
     this.reticleGroup.position.y = 0.27;
 
     const innerMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0xf87171,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.95,
     });
     this.reticleInner = new THREE.Mesh(
-      new THREE.RingGeometry(0.32, 0.42, 32),
+      new THREE.RingGeometry(0.18, 0.26, 32),
       innerMat,
     );
     this.reticleInner.rotation.x = -Math.PI / 2;
 
     const outerMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0xf87171,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.55,
     });
     this.reticleOuter = new THREE.Mesh(
-      new THREE.RingGeometry(0.62, 0.72, 8),
+      new THREE.RingGeometry(0.45, 0.54, 8),
       outerMat,
     );
     this.reticleOuter.rotation.x = -Math.PI / 2;
 
-    // 閃光弾選択時のみ表示する効果範囲プレビューリング
     const areaMat = new THREE.MeshBasicMaterial({
       color: 0xa5f3fc,
       side: THREE.DoubleSide,
@@ -480,17 +606,29 @@ export class GameScene {
   }
 
   setReticleTool(toolName) {
-    if (toolName === "DROP") {
+    if (toolName === "RIFLE") {
+      this.reticleInner.material.color.setHex(0xf87171);
+      this.reticleOuter.material.color.setHex(0xf87171);
+      this.reticleInner.scale.setScalar(0.75);
+      this.reticleOuter.scale.setScalar(0.75);
+      this.reticleArea.visible = false;
+    } else if (toolName === "DROP") {
       this.reticleInner.material.color.setHex(0x38bdf8);
       this.reticleOuter.material.color.setHex(0x38bdf8);
+      this.reticleInner.scale.setScalar(1.2);
+      this.reticleOuter.scale.setScalar(1.2);
       this.reticleArea.visible = false;
     } else if (toolName === "PEBBLE") {
       this.reticleInner.material.color.setHex(0xfacc15);
       this.reticleOuter.material.color.setHex(0xfacc15);
+      this.reticleInner.scale.setScalar(1.0);
+      this.reticleOuter.scale.setScalar(1.0);
       this.reticleArea.visible = false;
     } else if (toolName === "FLASH") {
       this.reticleInner.material.color.setHex(0xa5f3fc);
       this.reticleOuter.material.color.setHex(0xa5f3fc);
+      this.reticleInner.scale.setScalar(1.0);
+      this.reticleOuter.scale.setScalar(1.0);
       this.reticleArea.visible = true;
     }
   }
@@ -511,12 +649,12 @@ export class GameScene {
     this.shakeTimer = duration;
   }
 
-  update(dt, mouseNDC, isZooming) {
+  update(dt, mouseNDC, isZooming, currentTool = "RIFLE") {
     this.elapsed += dt;
     this.reticleOuter.rotation.z += dt * 1.8;
 
     const targetFov = isZooming ? CONFIG.FOV_ZOOM : CONFIG.FOV_NORMAL;
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 11);
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 12);
     this.camera.updateProjectionMatrix();
 
     const targetCamX = CONFIG.CAMERA_POS.x + mouseNDC.x * 6.5;
@@ -535,6 +673,32 @@ export class GameScene {
     const lookX = CONFIG.CAMERA_LOOK.x + mouseNDC.x * 11.5;
     const lookZ = CONFIG.CAMERA_LOOK.z - mouseNDC.y * 3.8;
     this.camera.lookAt(lookX, CONFIG.CAMERA_LOOK.y, lookZ);
+
+    // 一人称ライフルモデルのアニメーション（ADS切替・慣性スウェイ・発砲リコイル）
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer -= dt;
+      if (this.muzzleFlashTimer <= 0) {
+        this.muzzleMesh.visible = false;
+      }
+    }
+    this.recoilKick = Math.max(0, this.recoilKick - dt * 6.5);
+
+    const showRifle = currentTool === "RIFLE" && !isZooming;
+    this.weaponGroup.visible = showRifle;
+    if (showRifle) {
+      const swayX = Math.sin(this.elapsed * 2.1) * 0.004 - mouseNDC.x * 0.04;
+      const swayY = Math.cos(this.elapsed * 4.2) * 0.003 - mouseNDC.y * 0.03;
+      this.weaponGroup.position.set(
+        0.32 + swayX,
+        -0.25 + swayY + this.recoilKick * 0.03,
+        -0.58 + this.recoilKick * 0.14,
+      );
+      this.weaponGroup.rotation.set(
+        this.recoilKick * 0.22,
+        -mouseNDC.x * 0.08,
+        0,
+      );
+    }
 
     const posAttr = this.rain.geometry.attributes.position;
     for (let i = 0; i < posAttr.count; i += 2) {

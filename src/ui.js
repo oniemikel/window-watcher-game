@@ -10,18 +10,39 @@ export class HUD {
     this.mistakesEl = document.getElementById("hud-mistakes");
     this.actionGuideEl = document.getElementById("action-guide");
 
+    this.sniperScopeEl = document.getElementById("sniper-scope");
+
+    // 真四角中央警告ポップアップ
+    this.squareAlertEl = document.getElementById("square-alert");
+    this.sqHeaderEl = document.getElementById("sq-header");
+    this.sqIconEl = document.getElementById("sq-icon");
+    this.sqTitleEl = document.getElementById("sq-title");
+    this.sqBodyEl = document.getElementById("sq-body");
+    this.squareAlertTimeout = null;
+
+    // 狙撃銃ピップ
+    this.rifleStatusEl = document.getElementById("rifle-status");
+    this.bulletPips = Array.from(
+      document.querySelectorAll("#bullet-pips .b-pip"),
+    );
+
+    // 落下物ピップ
     this.ammoPips = Array.from(document.querySelectorAll("#ammo-pips .pip"));
     this.ammoBarEl = document.getElementById("ammo-bar");
 
+    // 閃光弾
     this.flashStatusEl = document.getElementById("flash-status");
     this.flashCdBarEl = document.getElementById("flash-cd-bar");
 
+    // サーモ
     this.thermoBarEl = document.getElementById("thermo-bar");
     this.thermoStatusEl = document.getElementById("thermo-status");
     this.thermoOverlayEl = document.getElementById("thermo-overlay");
     this.blackoutOverlayEl = document.getElementById("blackout-overlay");
     this.flashOverlayEl = document.getElementById("flash-overlay");
 
+    // ツールスロット
+    this.toolRifleEl = document.getElementById("tool-rifle");
     this.toolDropEl = document.getElementById("tool-drop");
     this.toolPebbleEl = document.getElementById("tool-pebble");
     this.toolFlashEl = document.getElementById("tool-flash");
@@ -42,11 +63,45 @@ export class HUD {
     this.actionGuideEl.className = `guide-${level}`;
   }
 
+  // 真四角に近い中央緊急警告ウィンドウを表示
+  showSquareAlert({
+    header = "⚠ CRITICAL ALERT",
+    icon = "!",
+    title,
+    body,
+    tone = "red",
+    duration = 2600,
+  }) {
+    if (this.squareAlertTimeout) {
+      clearTimeout(this.squareAlertTimeout);
+    }
+    this.sqHeaderEl.textContent = header;
+    this.sqIconEl.textContent = icon;
+    this.sqTitleEl.textContent = title;
+    this.sqBodyEl.textContent = body;
+
+    this.squareAlertEl.className = tone === "amber" ? "tone-amber" : "";
+    // アニメーション再トリガー
+    void this.squareAlertEl.offsetWidth;
+
+    this.squareAlertTimeout = setTimeout(() => {
+      this.squareAlertEl.classList.add("hidden");
+    }, duration);
+  }
+
+  hideSquareAlert() {
+    if (this.squareAlertTimeout) clearTimeout(this.squareAlertTimeout);
+    this.squareAlertEl.classList.add("hidden");
+  }
+
   update(state) {
     this.shiftEl.textContent = `NIGHT ${state.shiftLevel}`;
     this.timerEl.textContent = Math.max(0, state.timeLeft).toFixed(1);
     this.scoreEl.textContent = state.score;
     this.mistakesEl.textContent = `${state.mistakes} / ${state.maxMistakes}`;
+
+    // スナイパースコープ表示（ズーム中）
+    this.sniperScopeEl.classList.toggle("hidden", !state.isZooming);
 
     if (state.combo >= 2) {
       this.comboBoxEl.classList.remove("hidden");
@@ -56,13 +111,25 @@ export class HUD {
       this.comboBoxEl.classList.add("hidden");
     }
 
-    // 落下物ストックピップ＆リチャージゲージ
+    // [1] 狙撃銃残弾ピップ
+    this.bulletPips.forEach((pip, idx) => {
+      pip.classList.toggle("ready", idx < state.bullets);
+    });
+    if (state.isReloading) {
+      this.rifleStatusEl.textContent = "RELOAD...";
+      this.rifleStatusEl.classList.remove("ready");
+    } else {
+      this.rifleStatusEl.textContent = `${state.bullets} / ${CONFIG.RIFLE_MAG_SIZE}`;
+      this.rifleStatusEl.classList.toggle("ready", state.bullets > 0);
+    }
+
+    // [2] 落下物ストックピップ
     this.ammoPips.forEach((pip, idx) => {
       pip.classList.toggle("ready", idx < state.ammo);
     });
     this.ammoBarEl.style.width = `${state.ammoChargeRatio * 100}%`;
 
-    // 閃光弾クールダウンゲージ
+    // [4] 閃光弾クールダウン
     const flashReady = state.flashCooldown <= 0;
     const flashRatio = flashReady
       ? 1
@@ -89,6 +156,8 @@ export class HUD {
 
     this.thermoOverlayEl.classList.toggle("hidden", !state.thermoActive);
     this.blackoutOverlayEl.classList.toggle("hidden", !state.blackoutActive);
+
+    this.toolRifleEl.classList.toggle("active", state.tool === "RIFLE");
     this.toolDropEl.classList.toggle("active", state.tool === "DROP");
     this.toolPebbleEl.classList.toggle("active", state.tool === "PEBBLE");
     this.toolFlashEl.classList.toggle("active", state.tool === "FLASH");
@@ -114,10 +183,9 @@ export class HUD {
     div.textContent = message;
     this.feedLogEl.appendChild(div);
 
-    const duration = tone === "warn" ? 3600 : 2800;
     setTimeout(() => {
       if (div.parentNode) div.remove();
-    }, duration);
+    }, 2400);
   }
 
   showOverlay(tag, title, desc, statsHtml, btnText) {
