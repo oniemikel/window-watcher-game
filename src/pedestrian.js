@@ -270,6 +270,8 @@ export class PedestrianManager {
       lifeTime: 0,
       pauseTimer: 0,
       panicTimer: 0,
+      stunTimer: 0,
+      exposed: false,
       twitchTimer: 1.1 + Math.random() * 2.0,
       twitchSide: 1,
       isCrawling: false,
@@ -280,7 +282,6 @@ export class PedestrianManager {
     });
   }
 
-  // 一般人を新たな異変へすり替える（感染イベント）
   _infectCivilian(victim, onInfection) {
     const newAnomaly = pickRandomAnomaly(true);
     victim.isAnomaly = true;
@@ -304,10 +305,18 @@ export class PedestrianManager {
   setThermoMode(enabled) {
     for (const p of this.list) {
       if (!enabled) {
-        p.coatMat.color.setHex(p.coatColor);
-        p.coatMat.emissive.setHex(0x000000);
-        p.pantsMat.color.setHex(p.pantsColor);
-        p.pantsMat.emissive.setHex(0x000000);
+        if (p.exposed && p.isAnomaly) {
+          // 閃光弾で正体を暴かれた異変は、通常視界でも赤紫の輪郭発光が残る
+          p.coatMat.color.setHex(0xf43f5e);
+          p.coatMat.emissive.setHex(0x881337);
+          p.pantsMat.color.setHex(0x4c0519);
+          p.pantsMat.emissive.setHex(0x4c0519);
+        } else {
+          p.coatMat.color.setHex(p.coatColor);
+          p.coatMat.emissive.setHex(0x000000);
+          p.pantsMat.color.setHex(p.pantsColor);
+          p.pantsMat.emissive.setHex(0x000000);
+        }
         continue;
       }
 
@@ -414,7 +423,7 @@ export class PedestrianManager {
   }
 
   _awakenClimber(p, onGazeDetected) {
-    if (p.climbState !== "NONE") return;
+    if (p.climbState !== "NONE" || p.stunTimer > 0) return;
     p.climbState = "GAZING";
     p.climbTimer = 1.6;
     p.climbTargetX = THREE.MathUtils.clamp(p.group.position.x, -16, 16);
@@ -432,12 +441,62 @@ export class PedestrianManager {
     if (onGazeDetected) onGazeDetected();
   }
 
+  // [3] 閃光弾：周囲の異変を一時硬直させて正体を暴き、壁登りも強制阻止する
+  reactToFlashbang(point) {
+    let exposedCount = 0;
+    let climberStopped = false;
+
+    for (const p of this.list) {
+      const dx = p.group.position.x - point.x;
+      const dz = p.group.position.z - point.z;
+      const horizDist = Math.hypot(dx, dz);
+      if (horizDist > CONFIG.FLASH_RADIUS) continue;
+
+      if (p.isAnomaly) {
+        exposedCount += 1;
+        p.exposed = true;
+        p.stunTimer = CONFIG.FLASH_STUN_DURATION;
+        p.eyesGroup.visible = true;
+
+        // 壁登り中だった場合は地上へ叩き落として強制解除
+        if (p.climbState !== "NONE") {
+          climberStopped = true;
+          p.climbState = "NONE";
+          p.group.position.y = 0.24;
+          p.group.position.z = Math.min(
+            p.group.position.z,
+            CONFIG.WALL_Z - 1.2,
+          );
+          p.group.rotation.set(0, Math.atan2(p.dir.x, p.dir.z), 0);
+        }
+
+        // 正体を暴かれた悶絶・硬直ポーズ
+        this._resetPose(p);
+        p.isCrawling = false;
+        p.chestPivot.rotation.x = -0.22;
+        p.neckPivot.rotation.set(-0.35, 0, 0.35);
+        p.leftArm.shoulder.rotation.set(-1.1, 0, 0.45);
+        p.rightArm.shoulder.rotation.set(-1.1, 0, -0.45);
+        p.leftArm.elbow.rotation.x = -1.25;
+        p.rightArm.elbow.rotation.x = -1.25;
+      } else {
+        // 一般人：眩しさに驚いて少し立ち止まるだけ（正体暴露なし）
+        p.pauseTimer = Math.max(p.pauseTimer, 1.2);
+        this._resetPose(p);
+        p.leftArm.shoulder.rotation.set(-1.25, 0, 0.25);
+        p.leftArm.elbow.rotation.x = -1.4;
+      }
+    }
+
+    return { exposedCount, climberStopped };
+  }
+
   reactToPebble(point, callbacks = {}) {
     const { onGazeDetected, onDeafDetected } = callbacks;
     let foundDeaf = false;
 
     for (const p of this.list) {
-      if (p.climbState !== "NONE") continue;
+      if (p.climbState !== "NONE" || p.stunTimer > 0) continue;
       const dist = p.group.position.distanceTo(point);
       if (dist > CONFIG.PEBBLE_RADIUS) continue;
 
@@ -466,7 +525,7 @@ export class PedestrianManager {
 
   triggerPanic(point, onGazeDetected) {
     for (const p of this.list) {
-      if (p.climbState !== "NONE") continue;
+      if (p.climbState !== "NONE" || p.stunTimer > 0) continue;
       const dist = p.group.position.distanceTo(point);
       if (dist > CONFIG.PANIC_RADIUS) continue;
       if (p.isAnomaly && p.anomaly.ignorePebble) continue;
@@ -543,6 +602,18 @@ export class PedestrianManager {
       const p = this.list[i];
       p.lifeTime += dt;
 
+      // 0. 閃光弾による硬直状態（小刻みに痙攣しながら完全停止）
+      if (p.stunTimer > 0) {
+        p.stunTimer -= dt;
+        p.bodyRoot.position.x = (Math.random() - 0.5) * 0.08;
+        p.neckPivot.rotation.z = 0.35 + (Math.random() - 0.5) * 0.25;
+        if (p.stunTimer <= 0) {
+          this._resetPose(p);
+          p.group.rotation.y = Math.atan2(p.dir.x, p.dir.z);
+        }
+        continue;
+      }
+
       if (p.climbState === "GAZING") {
         p.climbTimer -= dt;
         p.neckPivot.rotation.z = 0.34 + (Math.random() - 0.5) * 0.18;
@@ -604,7 +675,6 @@ export class PedestrianManager {
         continue;
       }
 
-      // 感染の擬態者（INFECTOR）：近くの一般人を追尾して接触し、異変へすり替える
       if (p.isAnomaly && p.anomaly.infector) {
         if (p.infectCooldown > 0) {
           p.infectCooldown -= dt;

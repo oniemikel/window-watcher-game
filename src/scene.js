@@ -409,7 +409,29 @@ export class GameScene {
     );
     this.reticleOuter.rotation.x = -Math.PI / 2;
 
-    this.reticleGroup.add(this.reticleInner, this.reticleOuter);
+    // 閃光弾選択時のみ表示する効果範囲プレビューリング
+    const areaMat = new THREE.MeshBasicMaterial({
+      color: 0xa5f3fc,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.26,
+    });
+    this.reticleArea = new THREE.Mesh(
+      new THREE.RingGeometry(
+        CONFIG.FLASH_RADIUS - 0.16,
+        CONFIG.FLASH_RADIUS,
+        48,
+      ),
+      areaMat,
+    );
+    this.reticleArea.rotation.x = -Math.PI / 2;
+    this.reticleArea.visible = false;
+
+    this.reticleGroup.add(
+      this.reticleInner,
+      this.reticleOuter,
+      this.reticleArea,
+    );
     this.scene.add(this.reticleGroup);
   }
 
@@ -457,9 +479,20 @@ export class GameScene {
     this.alertRing.scale.set(pulse, pulse, 1);
   }
 
-  setReticleColor(hex) {
-    this.reticleInner.material.color.setHex(hex);
-    this.reticleOuter.material.color.setHex(hex);
+  setReticleTool(toolName) {
+    if (toolName === "DROP") {
+      this.reticleInner.material.color.setHex(0x38bdf8);
+      this.reticleOuter.material.color.setHex(0x38bdf8);
+      this.reticleArea.visible = false;
+    } else if (toolName === "PEBBLE") {
+      this.reticleInner.material.color.setHex(0xfacc15);
+      this.reticleOuter.material.color.setHex(0xfacc15);
+      this.reticleArea.visible = false;
+    } else if (toolName === "FLASH") {
+      this.reticleInner.material.color.setHex(0xa5f3fc);
+      this.reticleOuter.material.color.setHex(0xa5f3fc);
+      this.reticleArea.visible = true;
+    }
   }
 
   raycastGround(mouseNDC) {

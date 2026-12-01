@@ -1,7 +1,6 @@
 export class SoundFX {
   constructor() {
     this.ctx = null;
-    this.ambienceStarted = false;
   }
 
   init() {
@@ -12,36 +11,6 @@ export class SoundFX {
     if (this.ctx.state === "suspended") {
       this.ctx.resume();
     }
-    if (!this.ambienceStarted) {
-      this._startNightAmbience();
-      this.ambienceStarted = true;
-    }
-  }
-
-  // 深夜の静けさと低い風音（常時再生）
-  _startNightAmbience() {
-    const bufferSize = this.ctx.sampleRate * 4;
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
-    noise.loop = true;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = 180;
-
-    const gain = this.ctx.createGain();
-    gain.gain.value = 0.045;
-
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    noise.start();
   }
 
   playDropWhistle() {
@@ -49,21 +18,20 @@ export class SoundFX {
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-
     osc.type = "sine";
-    osc.frequency.setValueAtTime(720, now);
-    osc.frequency.exponentialRampToValueAtTime(140, now + 0.82);
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.78);
 
-    gain.gain.setValueAtTime(0.075, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.82);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
 
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.85);
+    osc.stop(now + 0.82);
   }
 
-  playImpact(anomalyHit, civilianHit) {
+  playImpact(hitAnomaly, hitCivilian) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
 
@@ -71,114 +39,152 @@ export class SoundFX {
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = "triangle";
-    osc.frequency.setValueAtTime(125, now);
-    osc.frequency.exponentialRampToValueAtTime(24, now + 0.38);
+    osc.frequency.setValueAtTime(135, now);
+    osc.frequency.exponentialRampToValueAtTime(32, now + 0.35);
 
-    gain.gain.setValueAtTime(0.36, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+    gain.gain.setValueAtTime(0.32, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
     osc.connect(gain);
     gain.connect(this.ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.41);
+    osc.stop(now + 0.4);
 
-    // 破砕ノイズ
-    const bufferSize = this.ctx.sampleRate * 0.28;
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+    if (hitAnomaly) {
+      const chime = this.ctx.createOscillator();
+      const cGain = this.ctx.createGain();
+      chime.type = "sine";
+      chime.frequency.setValueAtTime(520, now + 0.03);
+      chime.frequency.exponentialRampToValueAtTime(980, now + 0.24);
+      cGain.gain.setValueAtTime(0.14, now + 0.03);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      chime.connect(cGain);
+      cGain.connect(this.ctx.destination);
+      chime.start(now + 0.03);
+      chime.stop(now + 0.3);
     }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
 
-    const noiseGain = this.ctx.createGain();
-    noiseGain.gain.setValueAtTime(anomalyHit ? 0.32 : 0.16, now);
-    noise.connect(noiseGain);
-    noiseGain.connect(this.ctx.destination);
-    noise.start(now);
-
-    if (anomalyHit) {
-      // 偽物撃破時：低いノイズ混じりの不気味な断末魔シンセ
-      const groan = this.ctx.createOscillator();
-      const groanGain = this.ctx.createGain();
-      groan.type = "sawtooth";
-      groan.frequency.setValueAtTime(92, now + 0.03);
-      groan.frequency.linearRampToValueAtTime(42, now + 0.45);
-      groanGain.gain.setValueAtTime(0.14, now + 0.03);
-      groanGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
-      groan.connect(groanGain);
-      groanGain.connect(this.ctx.destination);
-      groan.start(now + 0.03);
-      groan.stop(now + 0.47);
-    } else if (civilianHit) {
-      this._tone(105, "sawtooth", 0.38, 0.2, now + 0.03);
+    if (hitCivilian) {
+      const buzz = this.ctx.createOscillator();
+      const bGain = this.ctx.createGain();
+      buzz.type = "sawtooth";
+      buzz.frequency.setValueAtTime(110, now);
+      buzz.frequency.linearRampToValueAtTime(75, now + 0.45);
+      bGain.gain.setValueAtTime(0.2, now);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+      buzz.connect(bGain);
+      bGain.connect(this.ctx.destination);
+      buzz.start(now);
+      buzz.stop(now + 0.5);
     }
-  }
-
-  // 凝視者に視線を合わせられた瞬間の不協和音
-  playGazeStinger() {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    this._tone(587.33, "sawtooth", 0.9, 0.07, now); // D5
-    this._tone(622.25, "sawtooth", 0.9, 0.07, now); // Eb5（半音ぶつけ）
-    this._tone(110.0, "sine", 1.1, 0.16, now);
-  }
-
-  // 窓ガラスを突き破られた時の衝撃音
-  playGlassShatter() {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    const bufferSize = this.ctx.sampleRate * 0.65;
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.28));
-    }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = "highpass";
-    filter.frequency.value = 1800;
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.45, now);
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.ctx.destination);
-    noise.start(now);
-
-    this._tone(75, "sawtooth", 0.6, 0.3, now);
   }
 
   playPebble() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    this._tone(1500, "sine", 0.05, 0.08, now);
-    this._tone(1180, "sine", 0.05, 0.05, now + 0.06);
-  }
-
-  playThermo(enabled) {
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    if (enabled) {
-      this._tone(300, "sine", 0.12, 0.07, now);
-      this._tone(600, "sine", 0.14, 0.07, now + 0.05);
-    } else {
-      this._tone(380, "sine", 0.1, 0.05, now);
-    }
-  }
-
-  _tone(freq, type, duration, volume, startTime) {
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, startTime);
-    gain.gain.setValueAtTime(volume, startTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(1450, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.09);
+
+    gain.gain.setValueAtTime(0.1, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+
     osc.connect(gain);
     gain.connect(this.ctx.destination);
-    osc.start(startTime);
-    osc.stop(startTime + duration + 0.01);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  // 閃光弾：炸裂バーン音＋高周波フラッシュ耳鳴り
+  playFlashbang() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    // 1. 炸裂の低音ショック
+    const boom = this.ctx.createOscillator();
+    const boomGain = this.ctx.createGain();
+    boom.type = "sawtooth";
+    boom.frequency.setValueAtTime(180, now);
+    boom.frequency.exponentialRampToValueAtTime(28, now + 0.42);
+    boomGain.gain.setValueAtTime(0.32, now);
+    boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    boom.connect(boomGain);
+    boomGain.connect(this.ctx.destination);
+    boom.start(now);
+    boom.stop(now + 0.46);
+
+    // 2. 閃光弾特有の鋭い高周波リング音
+    const ring = this.ctx.createOscillator();
+    const ringGain = this.ctx.createGain();
+    ring.type = "sine";
+    ring.frequency.setValueAtTime(2850, now);
+    ring.frequency.linearRampToValueAtTime(2400, now + 0.75);
+    ringGain.gain.setValueAtTime(0.11, now);
+    ringGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.85);
+    ring.connect(ringGain);
+    ringGain.connect(this.ctx.destination);
+    ring.start(now);
+    ring.stop(now + 0.88);
+  }
+
+  playThermo(active) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(active ? 320 : 620, now);
+    osc.frequency.exponentialRampToValueAtTime(active ? 760 : 240, now + 0.16);
+
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
+  playGazeStinger() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    [220, 233, 622].forEach((freq) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + 0.75);
+
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.82);
+    });
+  }
+
+  playGlassShatter() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 6; i++) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "square";
+      const f = 900 + Math.random() * 2200;
+      osc.frequency.setValueAtTime(f, now + i * 0.03);
+      osc.frequency.exponentialRampToValueAtTime(140, now + i * 0.03 + 0.25);
+
+      gain.gain.setValueAtTime(0.12, now + i * 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.03 + 0.28);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now + i * 0.03);
+      osc.stop(now + i * 0.03 + 0.3);
+    }
   }
 }

@@ -58,7 +58,7 @@
       <div id="feed-log"></div>
     </div>
 
-    <!-- 下部：ツール（残弾ピップ付き）＆サーモゲージ -->
+    <!-- 下部：ツール（3スロット）＆サーモゲージ -->
     <div class="hud-bottom">
       <div class="tool-dock">
         <div id="tool-drop" class="tool-slot active">
@@ -76,11 +76,21 @@
             </div>
           </div>
         </div>
+
         <div id="tool-pebble" class="tool-slot">
           <div class="tool-title">
             <span class="key">[2]</span> 小石誘導 (LURE)
           </div>
           <div class="tool-sub">音で反応・視線をテスト</div>
+        </div>
+
+        <div id="tool-flash" class="tool-slot">
+          <div class="tool-title">
+            <span class="key">[3]</span> 閃光弾 (FLASH) <span id="flash-status" class="flash-badge ready">READY</span>
+          </div>
+          <div class="flash-track">
+            <div id="flash-cd-bar"></div>
+          </div>
         </div>
       </div>
 
@@ -95,7 +105,7 @@
       </div>
 
       <div class="controls-hint">
-        左クリック: 実行 / 右クリック長押し: 高倍率ズーム / ホイール or 1・2: 切替 / SPACE長押し: サーモ
+        左クリック: 実行 / 右クリック長押し: 高倍率ズーム / ホイール or 1・2・3: 切替 / SPACE長押し: サーモ
       </div>
     </div>
   </div>
@@ -107,7 +117,7 @@
       <h1 id="overlay-title">WINDOW WATCHER</h1>
       <p id="overlay-desc">
         深夜の大通りに紛れ込んだ「人間ではない何か」を見極め、頭上から始末せよ。<br />
-        落下物は<strong>最大3発のストック制</strong>。ミスなく連続始末して高ランクを狙え。
+        切り札の<strong>[3] 閃光弾</strong>は周囲の異変を一時硬直させ、正体を暴き出す。
       </p>
       <div id="overlay-stats"></div>
       <button id="start-btn">監視を開始する</button>

@@ -17,6 +17,8 @@ const effects = new EffectsSystem(gameScene.scene);
 const pedestrians = new PedestrianManager(gameScene.scene, effects);
 const hud = new HUD();
 
+const TOOLS = ["DROP", "PEBBLE", "FLASH"];
+
 const state = {
   running: false,
   shiftLevel: 1,
@@ -34,6 +36,7 @@ const state = {
   ammoChargeRatio: 0,
 
   tool: "DROP",
+  flashCooldown: 0,
   thermoEnergy: 100,
   thermoHeld: false,
   thermoActive: false,
@@ -65,7 +68,7 @@ function showTemporaryGuide(text, level, duration = 3.2) {
 function handleGazeDetected() {
   sound.playGazeStinger();
   hud.pushFeed(
-    "⚠ 緊急事態：異変がこちらに気づいた！赤いマーカー地点に落下物を落とせ！",
+    "⚠ 緊急事態：異変がこちらに気づいた！赤いマーカー地点に落下物か閃光弾を撃ち込め！",
     "warn",
   );
 }
@@ -87,10 +90,9 @@ const traps = new TrapManager(gameScene.scene, sound, (impactPoint) => {
 
   sound.playImpact(anomaliesHit.length > 0, civiliansHit.length > 0);
   gameScene.triggerShake(anomaliesHit.length > 0 ? 0.55 : 0.25, 0.24);
-  hud.triggerFlash();
+  hud.triggerFlash(0.35);
   state.hitstopTimer = CONFIG.HITSTOP_DURATION;
 
-  // 同時複数撃破（マルチキル）ボーナス
   if (anomaliesHit.length >= 2) {
     const bonus = CONFIG.SCORE_MULTI_KILL_BONUS * (anomaliesHit.length - 1);
     state.score += bonus;
@@ -135,7 +137,7 @@ const traps = new TrapManager(gameScene.scene, sound, (impactPoint) => {
 
 function setTool(toolName) {
   state.tool = toolName;
-  gameScene.setReticleColor(toolName === "DROP" ? 0x38bdf8 : 0xfacc15);
+  gameScene.setReticleTool(toolName);
 }
 
 function startShift() {
@@ -160,6 +162,7 @@ function startShift() {
   state.ammo = CONFIG.MAX_AMMO;
   state.ammoTimer = 0;
   state.ammoChargeRatio = 0;
+  state.flashCooldown = 0;
 
   state.thermoEnergy = 100;
   state.thermoOverheated = false;
@@ -179,7 +182,7 @@ function startShift() {
 
   hud.hideOverlay();
   hud.pushFeed(
-    `NIGHT ${state.shiftLevel} 監視開始 // 一般人に接触して感染させる擬態者に注意せよ`,
+    `NIGHT ${state.shiftLevel} 監視開始 // [3] 閃光弾で周囲の異変を一時硬直＆正体暴露可能`,
   );
 }
 
@@ -258,9 +261,9 @@ window.addEventListener("mousedown", (e) => {
     if (state.tool === "DROP") {
       if (state.ammo <= 0) {
         showTemporaryGuide(
-          "⏳ 落下物リロード中！ストックが回復するまで待て（[2]小石で足止め可能）",
+          "⏳ 落下物リロード中！ストックが回復するまで待て（[3]閃光弾で時間稼ぎ可能）",
           "alert",
-          1.6,
+          1.8,
         );
         return;
       }
@@ -274,6 +277,50 @@ window.addEventListener("mousedown", (e) => {
         onGazeDetected: handleGazeDetected,
         onDeafDetected: handleDeafDetected,
       });
+    } else if (state.tool === "FLASH") {
+      if (state.flashCooldown > 0) {
+        showTemporaryGuide(
+          `⏳ 閃光弾チャージ中（あと ${state.flashCooldown.toFixed(1)} 秒）`,
+          "alert",
+          1.4,
+        );
+        return;
+      }
+      state.flashCooldown = CONFIG.FLASH_COOLDOWN;
+      sound.playFlashbang();
+      effects.spawnFlashbang(point);
+      gameScene.triggerShake(0.45, 0.28);
+      hud.triggerFlash(0.68);
+
+      const { exposedCount, climberStopped } =
+        pedestrians.reactToFlashbang(point);
+
+      if (climberStopped) {
+        hud.pushFeed(
+          "⚡ 閃光弾命中！壁登り中の異変を地上へ叩き落として硬直させた！",
+          "gold",
+        );
+        showTemporaryGuide(
+          "⚡ 緊急阻止成功！地上で硬直している異変を【落下物 [1]】で始末せよ！",
+          "info",
+          3.6,
+        );
+      } else if (exposedCount > 0) {
+        hud.pushFeed(
+          `⚡ 閃光弾炸裂！${exposedCount}体の異変が硬直し正体を露呈した！`,
+          "gold",
+        );
+        showTemporaryGuide(
+          `⚡ ${exposedCount}体の異変を硬直＆暴露！赤く光る個体を【落下物 [1]】で一掃せよ！`,
+          "info",
+          3.6,
+        );
+      } else {
+        hud.pushFeed("閃光弾炸裂：範囲内に異変はいませんでした");
+      }
+
+      // 閃光弾使用後はすぐ落下物を落とせるよう自動で [1] に戻す
+      setTool("DROP");
     }
   }
 });
@@ -284,14 +331,18 @@ window.addEventListener("mouseup", (e) => {
 
 window.addEventListener("contextmenu", (e) => e.preventDefault());
 
-window.addEventListener("wheel", () => {
+window.addEventListener("wheel", (e) => {
   if (!state.running) return;
-  setTool(state.tool === "DROP" ? "PEBBLE" : "DROP");
+  const idx = TOOLS.indexOf(state.tool);
+  const dir = e.deltaY >= 0 ? 1 : -1;
+  const nextIdx = (idx + dir + TOOLS.length) % TOOLS.length;
+  setTool(TOOLS[nextIdx]);
 });
 
 window.addEventListener("keydown", (e) => {
   if (e.code === "Digit1") setTool("DROP");
   if (e.code === "Digit2") setTool("PEBBLE");
+  if (e.code === "Digit3") setTool("FLASH");
   if (e.code === "Space") {
     e.preventDefault();
     state.thermoHeld = true;
@@ -347,7 +398,12 @@ function animate(now) {
       state.ammoChargeRatio = 0;
     }
 
-    // 2. 突発イベント（残り46秒付近で街灯停電・残り22秒付近で通行ラッシュ）
+    // 2. 閃光弾クールダウン
+    if (state.flashCooldown > 0) {
+      state.flashCooldown = Math.max(0, state.flashCooldown - dt);
+    }
+
+    // 3. 突発イベント
     if (!state.blackoutTriggered && state.timeLeft <= 46) {
       state.blackoutTriggered = true;
       state.blackoutActive = true;
@@ -355,7 +411,7 @@ function animate(now) {
       gameScene.setBlackout(true);
       sound.playThermo(false);
       hud.pushFeed(
-        "⚡ 突発イベント：街灯がショートして停電！暗闇の中でサーモと影を見極めろ！",
+        "⚡ 突発イベント：街灯がショートして停電！サーモや[3]閃光弾で異変を暴け！",
         "warn",
       );
     }
@@ -377,7 +433,7 @@ function animate(now) {
       );
     }
 
-    // 3. サーモレンズ管理
+    // 4. サーモレンズ管理
     const prevThermo = state.thermoActive;
     if (state.thermoHeld && !state.thermoOverheated && state.thermoEnergy > 0) {
       state.thermoActive = true;
@@ -403,7 +459,7 @@ function animate(now) {
       sound.playThermo(state.thermoActive);
     }
 
-    // 4. シフト難易度＆ラッシュに応じたスポーン制御
+    // 5. スポーン制御
     const difficultyBoost = Math.max(0.55, 1 - (state.shiftLevel - 1) * 0.12);
     const rushFactor = state.timeLeft <= 22 ? 0.58 : 1.0;
     const anomalyRatio = Math.min(
@@ -429,7 +485,7 @@ function animate(now) {
       },
       onCrawlerTransformed: () => {
         showTemporaryGuide(
-          "！ 異常変異：四つん這いで高速移動する個体が現れた ➔ 進行方向を読んで【落下物 [1]】で潰せ！",
+          "！ 異常変異：四つん這いで高速移動する個体が現れた ➔ [3]閃光弾で止めるか【落下物 [1]】で潰せ！",
           "alert",
           3.5,
         );
@@ -450,7 +506,7 @@ function animate(now) {
       },
     });
 
-    // 5. 行動ガイドの優先度更新
+    // 6. 行動ガイドの優先度更新
     const climberTarget = pedestrians.getActiveClimberTarget();
     gameScene.setClimberTarget(climberTarget);
 
@@ -459,7 +515,7 @@ function animate(now) {
         0.55 + Math.sin(now * 0.015) * 0.35,
       );
       hud.setActionGuide(
-        "⚠ 緊急：視線に気づかれた！壁を登られる前に赤いマーカー地点へ【落下物 [1]】を落とせ！",
+        "⚠ 緊急：視線に気づかれた！赤いマーカー地点へ【落下物 [1]】か【閃光弾 [3]】を撃ち込め！",
         "warn",
       );
     } else {
@@ -469,7 +525,7 @@ function animate(now) {
         hud.setActionGuide(state.tempGuideText, state.tempGuideLevel);
       } else if (state.blackoutActive) {
         hud.setActionGuide(
-          "⚡ 停電発生中！[SPACE]サーモレンズとわずかな月明かりで異変を見抜け！",
+          "⚡ 停電発生中！[SPACE]サーモレンズや[3]閃光弾で暗闇の異変を見抜け！",
           "alert",
         );
       } else if (state.thermoActive && pedestrians.hasColdAnomalyVisible()) {
@@ -478,8 +534,9 @@ function animate(now) {
           "info",
         );
       } else {
+        const flashHint = state.flashCooldown <= 0 ? "／ [3]閃光弾 READY" : "";
         hud.setActionGuide(
-          `観察中（残り室外機 ${state.ammo}/${CONFIG.MAX_AMMO}）：違和感・接触感染を見極めて始末せよ`,
+          `観察中（室外機 ${state.ammo}/${CONFIG.MAX_AMMO} ${flashHint}）：違和感・接触感染を見極めて始末せよ`,
           "normal",
         );
       }

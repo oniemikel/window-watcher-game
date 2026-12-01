@@ -23,6 +23,11 @@ export const CONFIG = {
   PEBBLE_RADIUS: 7.0,
   PEBBLE_COOLDOWN: 0.5,
 
+  // 閃光弾設定（切り札ガジェット）
+  FLASH_RADIUS: 9.5,
+  FLASH_COOLDOWN: 11.0,
+  FLASH_STUN_DURATION: 4.8,
+
   // サーモレンズ設定
   THERMO_DRAIN_RATE: 32,
   THERMO_RECHARGE_RATE: 22,

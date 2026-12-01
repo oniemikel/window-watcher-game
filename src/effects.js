@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CONFIG } from "./config.js";
 
 export class EffectsSystem {
   constructor(scene) {
@@ -11,11 +12,12 @@ export class EffectsSystem {
 
     this.textures = this._createProceduralTextures();
 
-    // 着弾時の瞬間閃光ライト
-    this.flashLight = new THREE.PointLight(0xffb74d, 0, 22);
+    this.flashLight = new THREE.PointLight(0xffb74d, 0, 26);
     this.flashLight.position.set(0, 1.5, 0);
     this.scene.add(this.flashLight);
     this.flashTimer = 0;
+    this.flashMaxIntensity = 42;
+    this.flashMaxDuration = 0.18;
 
     this._initDebrisPool(180);
     this._initSmokePool(65);
@@ -23,7 +25,6 @@ export class EffectsSystem {
   }
 
   _createProceduralTextures() {
-    // 1. 柔らかい砂埃・煙テクスチャ
     const smokeCanvas = document.createElement("canvas");
     smokeCanvas.width = 64;
     smokeCanvas.height = 64;
@@ -35,13 +36,11 @@ export class EffectsSystem {
     sCtx.fillStyle = sGrad;
     sCtx.fillRect(0, 0, 64, 64);
 
-    // 2. 放射状の飛沫スプラットテクスチャ（インク・ペンキ跡用）
     const splatCanvas = document.createElement("canvas");
     splatCanvas.width = 128;
     splatCanvas.height = 128;
     const pCtx = splatCanvas.getContext("2d");
     pCtx.fillStyle = "#ffffff";
-    // 中心の不規則な溜まり
     for (let i = 0; i < 14; i++) {
       const ang = (i / 14) * Math.PI * 2;
       const dist = Math.random() * 14;
@@ -56,7 +55,6 @@ export class EffectsSystem {
       );
       pCtx.fill();
     }
-    // 周囲に飛び散った大小の飛沫
     for (let i = 0; i < 42; i++) {
       const ang = Math.random() * Math.PI * 2;
       const dist = 22 + Math.random() * 38;
@@ -74,7 +72,6 @@ export class EffectsSystem {
       pCtx.fill();
     }
 
-    // 3. アスファルトのひび割れ＆焦げ跡デカール
     const craterCanvas = document.createElement("canvas");
     craterCanvas.width = 128;
     craterCanvas.height = 128;
@@ -190,7 +187,6 @@ export class EffectsSystem {
   _addDecal(mesh) {
     this.scene.add(mesh);
     this.decals.push(mesh);
-    // 古いデカールが増えすぎたら自然に整理
     if (this.decals.length > 36) {
       const old = this.decals.shift();
       this.scene.remove(old);
@@ -199,15 +195,15 @@ export class EffectsSystem {
     }
   }
 
-  // 落下物の着弾爆発：瞬間閃光＋アスファルトひび割れ＋砂煙＋火花＋衝撃波
   spawnImpactExplosion(origin, hitAnomaly = false) {
-    // 1. 瞬間フラッシュライト
     this.flashLight.position.set(origin.x, 1.8, origin.z);
     this.flashLight.color.setHex(hitAnomaly ? 0xff4d6d : 0xffb74d);
+    this.flashLight.distance = 22;
+    this.flashMaxIntensity = 42;
+    this.flashMaxDuration = 0.18;
     this.flashLight.intensity = 42;
     this.flashTimer = 0.18;
 
-    // 2. 路面のひび割れ・焦げ跡デカール
     const craterGeo = new THREE.PlaneGeometry(3.4, 3.4);
     const craterMat = new THREE.MeshBasicMaterial({
       map: this.textures.crater,
@@ -221,7 +217,6 @@ export class EffectsSystem {
     crater.position.set(origin.x, 0.255, origin.z);
     this._addDecal(crater);
 
-    // 3. 高速衝撃波リング
     const shockGeo = new THREE.RingGeometry(0.25, 0.55, 36);
     const shockMat = new THREE.MeshBasicMaterial({
       color: hitAnomaly ? 0xfda4af : 0xe2e8f0,
@@ -235,7 +230,6 @@ export class EffectsSystem {
     this.scene.add(shock);
     this.ripples.push({ mesh: shock, age: 0, maxAge: 0.38, maxScale: 11 });
 
-    // 4. ボリューム砂煙パーティクル
     let smokeSpawned = 0;
     for (const s of this.smokePool) {
       if (s.active) continue;
@@ -269,7 +263,6 @@ export class EffectsSystem {
       if (smokeSpawned >= 16) break;
     }
 
-    // 5. 金属激突の火花（スパーク）
     let sparksSpawned = 0;
     for (const sp of this.sparkPool) {
       if (sp.active) continue;
@@ -298,7 +291,62 @@ export class EffectsSystem {
     }
   }
 
-  // 偽物撃破時：赤いクリスタル＆黒ノイズ破片＋異質な黒霧スモーク
+  // 閃光弾炸裂：強烈な青白い閃光＋広範囲衝撃波リング＋光の粒子バースト
+  spawnFlashbang(origin) {
+    this.flashLight.position.set(origin.x, 2.4, origin.z);
+    this.flashLight.color.setHex(0xe0f2fe);
+    this.flashLight.distance = 36;
+    this.flashMaxIntensity = 85;
+    this.flashMaxDuration = 0.32;
+    this.flashLight.intensity = 85;
+    this.flashTimer = 0.32;
+
+    // 効果範囲いっぱいまで広がる2重の閃光波リング
+    for (let i = 0; i < 2; i++) {
+      const ringGeo = new THREE.RingGeometry(0.3, 0.65, 48);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: i === 0 ? 0xffffff : 0x7dd3fc,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(origin.x, 0.3, origin.z);
+      this.scene.add(ring);
+      this.ripples.push({
+        mesh: ring,
+        age: -i * 0.08,
+        maxAge: 0.45,
+        maxScale: CONFIG.FLASH_RADIUS * 1.55,
+      });
+    }
+
+    // 閃光スパーク粒子を放射状に放出
+    let sparksSpawned = 0;
+    for (const sp of this.sparkPool) {
+      if (sp.active) continue;
+      sp.active = true;
+      sp.age = 0;
+      sp.maxAge = 0.35 + Math.random() * 0.25;
+      sp.mesh.visible = true;
+      sp.mesh.material.color.setHex(Math.random() > 0.4 ? 0xffffff : 0x7dd3fc);
+      sp.mesh.material.opacity = 1;
+      sp.mesh.position.set(origin.x, 0.7, origin.z);
+
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 8.0 + Math.random() * 14.0;
+      sp.vel.set(
+        Math.cos(ang) * spd,
+        2.5 + Math.random() * 6.5,
+        Math.sin(ang) * spd,
+      );
+
+      sparksSpawned++;
+      if (sparksSpawned >= 34) break;
+    }
+  }
+
   spawnShatter(origin, isAnomaly) {
     let spawned = 0;
     const targetCount = isAnomaly ? 42 : 12;
@@ -341,7 +389,6 @@ export class EffectsSystem {
       if (spawned >= targetCount) break;
     }
 
-    // 異変特有の黒い霧スモークを追加発生
     if (isAnomaly) {
       let darkSmoke = 0;
       for (const s of this.smokePool) {
@@ -374,7 +421,6 @@ export class EffectsSystem {
     }
   }
 
-  // 一般人誤射時：月明かりを反射する濡れた飛沫スプラット跡
   spawnPaintSplat(origin) {
     for (let i = 0; i < 2; i++) {
       const size = (1.6 + Math.random() * 0.9) * (i === 0 ? 1 : 0.65);
@@ -382,7 +428,7 @@ export class EffectsSystem {
       const mat = new THREE.MeshStandardMaterial({
         map: this.textures.splat,
         color: 0x991b1b,
-        roughness: 0.14, // 濡れた液体のようなリアルな光沢反射
+        roughness: 0.14,
         metalness: 0.1,
         transparent: true,
         opacity: 0.9,
@@ -401,7 +447,6 @@ export class EffectsSystem {
     }
   }
 
-  // 小石着弾の多重音波リング
   spawnPebbleRipple(origin) {
     for (let i = 0; i < 2; i++) {
       const geo = new THREE.RingGeometry(0.14, 0.25, 32);
@@ -425,13 +470,14 @@ export class EffectsSystem {
   }
 
   update(dt) {
-    // 1. 瞬間フラッシュライト減衰
     if (this.flashTimer > 0) {
       this.flashTimer -= dt;
-      this.flashLight.intensity = Math.max(0, (this.flashTimer / 0.18) * 42);
+      this.flashLight.intensity = Math.max(
+        0,
+        (this.flashTimer / this.flashMaxDuration) * this.flashMaxIntensity,
+      );
     }
 
-    // 2. 破片バウンド物理
     for (const item of this.debrisPool) {
       if (!item.active) continue;
       item.life -= dt;
@@ -456,7 +502,6 @@ export class EffectsSystem {
       }
     }
 
-    // 3. 砂煙・黒霧ビルボードパーティクル
     for (const s of this.smokePool) {
       if (!s.active) continue;
       s.age += dt;
@@ -466,7 +511,6 @@ export class EffectsSystem {
         continue;
       }
       const t = s.age / s.maxAge;
-      // 空気抵抗で減速しながら上昇拡散
       s.vel.x *= 0.94;
       s.vel.z *= 0.94;
       s.vel.y *= 0.97;
@@ -478,7 +522,6 @@ export class EffectsSystem {
       s.sprite.material.opacity = s.maxOpacity * (1 - t);
     }
 
-    // 4. 火花（スパーク）ストリーク物理
     for (const sp of this.sparkPool) {
       if (!sp.active) continue;
       sp.age += dt;
@@ -491,7 +534,6 @@ export class EffectsSystem {
       sp.vel.y -= 22.0 * dt;
       sp.mesh.position.addScaledVector(sp.vel, dt);
 
-      // 速度ベクトル方向に火花を引き伸ばして向ける
       const lookTarget = sp.mesh.position.clone().add(sp.vel);
       sp.mesh.lookAt(lookTarget);
       sp.mesh.material.opacity = 1 - t;
@@ -504,7 +546,6 @@ export class EffectsSystem {
       }
     }
 
-    // 5. 衝撃波・音波リング拡大
     for (let i = this.ripples.length - 1; i >= 0; i--) {
       const r = this.ripples[i];
       r.age += dt;
