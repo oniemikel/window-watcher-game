@@ -97,20 +97,13 @@ body {
     padding: 14px 22px;
 }
 
-.hud-header-area {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
-}
-
 .hud-top {
     display: flex;
     gap: 12px;
 }
 
 .stat-box {
-    background: rgba(8, 11, 18, 0.8);
+    background: rgba(8, 11, 18, 0.82);
     border: 1px solid rgba(148, 163, 184, 0.22);
     padding: 6px 12px;
     min-width: 105px;
@@ -136,31 +129,49 @@ body {
     color: #f87171;
 }
 
+/* 真ん中上部のガイド＆ポップアップコンテナ */
+#center-alerts {
+    position: fixed;
+    top: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(680px, 92vw);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    pointer-events: none;
+    z-index: 6;
+}
+
 #action-guide {
     background: rgba(10, 15, 26, 0.86);
     border: 1px solid rgba(56, 189, 248, 0.4);
-    border-left: 4px solid #38bdf8;
-    padding: 7px 14px;
+    border-bottom: 3px solid #38bdf8;
+    padding: 7px 18px;
     font-size: 13px;
     font-weight: bold;
     color: #e0f2fe;
+    text-align: center;
     letter-spacing: 0.03em;
+    border-radius: 4px;
     transition: all 0.15s ease;
 }
 
 #action-guide.guide-warn {
-    background: rgba(69, 10, 10, 0.92);
+    background: rgba(85, 10, 10, 0.94);
     border-color: #ef4444;
-    border-left-width: 5px;
+    border-bottom-width: 4px;
     color: #fee2e2;
-    box-shadow: 0 0 18px rgba(239, 68, 68, 0.45);
-    animation: pulseWarn 0.7s infinite alternate;
+    font-size: 14px;
+    box-shadow: 0 0 24px rgba(239, 68, 68, 0.65);
+    animation: pulseWarn 0.6s infinite alternate;
 }
 
 #action-guide.guide-alert {
-    background: rgba(67, 20, 7, 0.9);
+    background: rgba(78, 22, 6, 0.92);
     border-color: #f97316;
-    border-left-width: 5px;
+    border-bottom-width: 3px;
     color: #ffedd5;
 }
 
@@ -176,46 +187,104 @@ body {
     }
 
     to {
-        transform: scale(1.015);
+        transform: scale(1.03);
     }
 }
 
+/* 中央ポップアップリスト */
 #feed-log {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
 }
 
 .feed-item {
-    background: rgba(8, 11, 18, 0.86);
-    border-left: 3px solid #38bdf8;
-    padding: 5px 12px;
-    font-size: 12px;
-    animation: fadeSlide 3.4s forwards;
+    background: rgba(10, 16, 28, 0.94);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), 0 0 12px rgba(56, 189, 248, 0.25);
+    color: #f0f9ff;
+    padding: 9px 20px;
+    font-size: 14px;
+    font-weight: bold;
+    text-align: center;
+    border-radius: 6px;
+    animation: popNormal 2.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .feed-item.warn {
-    border-left-color: #ef4444;
-    color: #fecaca;
+    background: rgba(95, 12, 12, 0.96);
+    border: 2px solid #f87171;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7), 0 0 24px rgba(239, 68, 68, 0.6);
+    color: #ffffff;
+    font-size: 16px;
+    padding: 12px 24px;
+    letter-spacing: 0.04em;
+    animation: popWarn 3.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-@keyframes fadeSlide {
+@keyframes popNormal {
     0% {
         opacity: 0;
-        transform: translateX(-8px);
+        transform: translateY(-12px) scale(0.9);
     }
 
     10% {
         opacity: 1;
-        transform: translateX(0);
+        transform: translateY(0) scale(1.02);
+    }
+
+    16% {
+        transform: translateY(0) scale(1);
     }
 
     82% {
         opacity: 1;
+        transform: translateY(0) scale(1);
     }
 
     100% {
         opacity: 0;
+        transform: translateY(-8px) scale(0.96);
+    }
+}
+
+@keyframes popWarn {
+    0% {
+        opacity: 0;
+        transform: translateY(-16px) scale(0.85);
+    }
+
+    8% {
+        opacity: 1;
+        transform: translateY(0) scale(1.06);
+    }
+
+    12% {
+        transform: translateX(-6px) scale(1.04);
+    }
+
+    16% {
+        transform: translateX(6px) scale(1.04);
+    }
+
+    20% {
+        transform: translateX(-4px) scale(1.02);
+    }
+
+    24% {
+        transform: translateX(0) scale(1);
+    }
+
+    85% {
+        opacity: 1;
+        transform: scale(1);
+    }
+
+    100% {
+        opacity: 0;
+        transform: translateY(-10px) scale(0.95);
     }
 }
 

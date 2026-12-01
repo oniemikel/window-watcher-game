@@ -60,11 +60,20 @@ export class HUD {
   }
 
   pushFeed(message, isWarn = false) {
+    // 画面中央がポップアップで埋まりすぎないよう最大2件までに制限
+    while (this.feedLogEl.children.length >= 2) {
+      this.feedLogEl.firstElementChild.remove();
+    }
+
     const div = document.createElement("div");
     div.className = `feed-item${isWarn ? " warn" : ""}`;
     div.textContent = message;
     this.feedLogEl.appendChild(div);
-    setTimeout(() => div.remove(), 3400);
+
+    const duration = isWarn ? 3800 : 2800;
+    setTimeout(() => {
+      if (div.parentNode) div.remove();
+    }, duration);
   }
 
   showOverlay(title, desc, statsHtml, btnText) {

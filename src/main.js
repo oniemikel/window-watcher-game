@@ -68,6 +68,9 @@ const traps = new TrapManager(gameScene.scene, sound, (impactPoint) => {
   const { anomaliesHit, civiliansHit } = pedestrians.checkImpact(impactPoint);
   pedestrians.triggerPanic(impactPoint, handleGazeDetected);
 
+  // リアル着弾エフェクト（瞬間閃光・砂煙・火花・ひび割れ・衝撃波）
+  effects.spawnImpactExplosion(impactPoint, anomaliesHit.length > 0);
+
   sound.playImpact(anomaliesHit.length > 0, civiliansHit.length > 0);
   gameScene.triggerShake(anomaliesHit.length > 0 ? 0.52 : 0.25, 0.24);
   hud.triggerFlash();
@@ -291,7 +294,6 @@ function animate(now) {
       },
     });
 
-    // 壁登りターゲットマーカーと行動ガイドの優先度制御
     const climberTarget = pedestrians.getActiveClimberTarget();
     gameScene.setClimberTarget(climberTarget);
 

@@ -25,34 +25,35 @@
 
   <!-- HUD -->
   <div id="hud">
-    <div class="hud-header-area">
-      <div class="hud-top">
-        <div class="stat-box">
-          <span class="label">SHIFT TIME</span>
-          <span id="hud-timer" class="value">75.0</span>
-        </div>
-        <div class="stat-box">
-          <span class="label">ELIMINATED</span>
-          <span id="hud-kills" class="value accent-cyan">0</span>
-        </div>
-        <div class="stat-box">
-          <span class="label">SCORE</span>
-          <span id="hud-score" class="value">0</span>
-        </div>
-        <div class="stat-box">
-          <span class="label">MISTAKES</span>
-          <span id="hud-mistakes" class="value accent-red">0 / 3</span>
-        </div>
+    <!-- 左上：ステータス数値 -->
+    <div class="hud-top">
+      <div class="stat-box">
+        <span class="label">SHIFT TIME</span>
+        <span id="hud-timer" class="value">75.0</span>
       </div>
+      <div class="stat-box">
+        <span class="label">ELIMINATED</span>
+        <span id="hud-kills" class="value accent-cyan">0</span>
+      </div>
+      <div class="stat-box">
+        <span class="label">SCORE</span>
+        <span id="hud-score" class="value">0</span>
+      </div>
+      <div id="mistakes-box" class="stat-box">
+        <span class="label">MISTAKES</span>
+        <span id="hud-mistakes" class="value accent-red">0 / 3</span>
+      </div>
+    </div>
 
-      <!-- 何が起きているか＆やるべきことを示すガイドバー -->
+    <!-- 真ん中上部：行動ガイド＆ポップアップ通知 -->
+    <div id="center-alerts">
       <div id="action-guide" class="guide-normal">
         観察中：歩き方・影・体温に違和感のある個体を【落下物 [1]】で始末せよ
       </div>
-
       <div id="feed-log"></div>
     </div>
 
+    <!-- 下部：ツール＆サーモゲージ -->
     <div class="hud-bottom">
       <div class="tool-dock">
         <div id="tool-drop" class="tool-slot active">
