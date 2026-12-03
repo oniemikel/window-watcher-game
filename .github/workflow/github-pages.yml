@@ -16,14 +16,50 @@ jobs:
         uses: actions/checkout@v4
 
       # ---------------------------------------------------
-      # ビルドが必要なプロジェクト（Vite, React, Unity WebGL等）の場合は
-      # ここにビルド手順を追加し、publish_dir を dist などに変更してください
+      # ビルドが必要な場合はここにビルド手順を追加し、
+      # 下の publish_dir を ./dist などに変更してください
       # ---------------------------------------------------
 
-      - name: Deploy to versioned folder on gh-pages
+      # 1. バージョン別フォルダ（例: /v1.0.0）へデプロイ
+      - name: Deploy to versioned folder
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./                  # 公開するファイルがあるディレクトリ（ビルド成果物なら ./dist など）
-          destination_dir: ${{ github.ref_name }} # タグ名（例: v1.0.0）のフォルダに出力
-          keep_files: true                 # 過去のバージョンフォルダを削除せずに残す（重要）
+          publish_dir: ./
+          destination_dir: ${{ github.ref_name }}
+          keep_files: true
+
+      # 2. 最新版フォルダ（/app）を上書き更新
+      - name: Deploy to app folder
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./
+          destination_dir: app
+          keep_files: true
+
+      # 3. ルート直下（/）に app/ へ飛ばすリダイレクト用 index.html を配置
+      - name: Generate root redirect index.html
+        run: |
+          mkdir -p _root_redirect
+          cat << 'EOF' > _root_redirect/index.html
+          <!DOCTYPE html>
+          <html lang="ja">
+          <head>
+            <meta charset="utf-8">
+            <title>Redirecting to app...</title>
+            <meta http-equiv="refresh" content="0; url=./app/">
+            <script>window.location.replace("./app/");</script>
+          </head>
+          <body>
+            <p><a href="./app/">アプリへ移動します...</a></p>
+          </body>
+          </html>
+          EOF
+
+      - name: Deploy root redirect
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./_root_redirect
+          keep_files: true
