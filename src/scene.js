@@ -56,7 +56,6 @@ export class GameScene {
     window.addEventListener("resize", () => this._onResize());
   }
 
-  // 一人称FPS用の精密ライフルモデルをカメラに装着
   _buildFirstPersonRifle() {
     this.weaponGroup = new THREE.Group();
     this.weaponGroup.position.set(0.32, -0.25, -0.58);
@@ -74,7 +73,6 @@ export class GameScene {
     });
     const lensMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
 
-    // レシーバー本体
     const receiver = new THREE.Mesh(
       new THREE.BoxGeometry(0.068, 0.085, 0.44),
       polymerMat,
@@ -82,7 +80,15 @@ export class GameScene {
     receiver.position.set(0, 0, 0.04);
     this.weaponGroup.add(receiver);
 
-    // 長銃身（バレル）＆サプレッサー
+    // 着脱アニメーション用マガジン
+    this.magMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.044, 0.14, 0.09),
+      metalMat,
+    );
+    this.magMesh.position.set(0, -0.09, -0.02);
+    this.magMesh.rotation.x = 0.18;
+    this.weaponGroup.add(this.magMesh);
+
     const barrel = new THREE.Mesh(
       new THREE.CylinderGeometry(0.015, 0.018, 0.56, 12),
       metalMat,
@@ -99,7 +105,6 @@ export class GameScene {
     suppressor.position.set(0, 0.018, -0.78);
     this.weaponGroup.add(suppressor);
 
-    // スナイパースコープ筒
     const scopeTube = new THREE.Mesh(
       new THREE.CylinderGeometry(0.024, 0.022, 0.28, 12),
       metalMat,
@@ -115,7 +120,6 @@ export class GameScene {
     scopeLens.position.set(0, 0.075, 0.122);
     this.weaponGroup.add(scopeLens);
 
-    // 銃口フラッシュオブジェクト
     this.muzzleAnchor = new THREE.Object3D();
     this.muzzleAnchor.position.set(0, 0.018, -0.9);
     this.weaponGroup.add(this.muzzleAnchor);
@@ -153,7 +157,13 @@ export class GameScene {
     return { muzzlePos, right };
   }
 
-  // FPSピンポイント射撃：歩行者3Dメッシュ（頭・胴体）＋地面へのレイキャスト
+  // 小石投擲の開始座標（窓辺の左手付近）を取得
+  getThrowOriginWorld() {
+    this.camera.updateMatrixWorld(true);
+    const localStart = new THREE.Vector3(-0.42, -0.28, -0.85);
+    return localStart.applyMatrix4(this.camera.matrixWorld);
+  }
+
   raycastBullet(mouseNDC, pedestrianMeshes) {
     this.raycaster.setFromCamera(mouseNDC, this.camera);
 
@@ -238,8 +248,8 @@ export class GameScene {
     this.moonLight.castShadow = true;
     this.moonLight.shadow.mapSize.width = 2048;
     this.moonLight.shadow.mapSize.height = 2048;
-    this.moonLight.shadow.camera.left = -40;
-    this.moonLight.shadow.camera.right = 40;
+    this.moonLight.shadow.camera.left = -42;
+    this.moonLight.shadow.camera.right = 42;
     this.moonLight.shadow.camera.top = 24;
     this.moonLight.shadow.camera.bottom = -24;
     this.moonLight.shadow.camera.near = 5;
@@ -649,7 +659,15 @@ export class GameScene {
     this.shakeTimer = duration;
   }
 
-  update(dt, mouseNDC, isZooming, currentTool = "RIFLE") {
+  update(
+    dt,
+    mouseNDC,
+    panOffset,
+    isZooming,
+    currentTool = "RIFLE",
+    isReloading = false,
+    reloadProgress = 0,
+  ) {
     this.elapsed += dt;
     this.reticleOuter.rotation.z += dt * 1.8;
 
@@ -657,12 +675,16 @@ export class GameScene {
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 12);
     this.camera.updateProjectionMatrix();
 
-    const targetCamX = CONFIG.CAMERA_POS.x + mouseNDC.x * 6.5;
-    const targetCamY = CONFIG.CAMERA_POS.y + mouseNDC.y * 1.2;
+    // しっかり見渡せるダイナミックな視点移動（マウス＋WASDパン併用）
+    const viewX = THREE.MathUtils.clamp(mouseNDC.x + panOffset.x, -1.6, 1.6);
+    const viewY = THREE.MathUtils.clamp(mouseNDC.y + panOffset.y, -1.3, 1.3);
+
+    const targetCamX = CONFIG.CAMERA_POS.x + viewX * 9.5;
+    const targetCamY = CONFIG.CAMERA_POS.y + viewY * 1.8;
     this.camera.position.x +=
-      (targetCamX - this.camera.position.x) * Math.min(1, dt * 6);
+      (targetCamX - this.camera.position.x) * Math.min(1, dt * 8.5);
     this.camera.position.y +=
-      (targetCamY - this.camera.position.y) * Math.min(1, dt * 6);
+      (targetCamY - this.camera.position.y) * Math.min(1, dt * 8.5);
 
     if (this.shakeTimer > 0) {
       this.shakeTimer -= dt;
@@ -670,11 +692,11 @@ export class GameScene {
       this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity;
     }
 
-    const lookX = CONFIG.CAMERA_LOOK.x + mouseNDC.x * 11.5;
-    const lookZ = CONFIG.CAMERA_LOOK.z - mouseNDC.y * 3.8;
+    const lookX = CONFIG.CAMERA_LOOK.x + viewX * 19.5;
+    const lookZ = CONFIG.CAMERA_LOOK.z - viewY * 9.5;
     this.camera.lookAt(lookX, CONFIG.CAMERA_LOOK.y, lookZ);
 
-    // 一人称ライフルモデルのアニメーション（ADS切替・慣性スウェイ・発砲リコイル）
+    // 一人称ライフルモデル（リロード傾けモーション＋発砲リコイル）
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer -= dt;
       if (this.muzzleFlashTimer <= 0) {
@@ -688,16 +710,31 @@ export class GameScene {
     if (showRifle) {
       const swayX = Math.sin(this.elapsed * 2.1) * 0.004 - mouseNDC.x * 0.04;
       const swayY = Math.cos(this.elapsed * 4.2) * 0.003 - mouseNDC.y * 0.03;
-      this.weaponGroup.position.set(
-        0.32 + swayX,
-        -0.25 + swayY + this.recoilKick * 0.03,
-        -0.58 + this.recoilKick * 0.14,
-      );
-      this.weaponGroup.rotation.set(
-        this.recoilKick * 0.22,
-        -mouseNDC.x * 0.08,
-        0,
-      );
+
+      if (isReloading) {
+        // 銃を傾けてマガジンを抜き差しする3Dリロードアクション
+        const tilt = Math.sin(reloadProgress * Math.PI);
+        const magDrop = Math.sin(reloadProgress * Math.PI);
+        this.weaponGroup.position.set(
+          0.26 + swayX,
+          -0.31 - tilt * 0.05 + swayY,
+          -0.52,
+        );
+        this.weaponGroup.rotation.set(0.25 * tilt, 0.22 * tilt, 0.58 * tilt);
+        this.magMesh.position.y = -0.09 - magDrop * 0.14;
+      } else {
+        this.weaponGroup.position.set(
+          0.32 + swayX,
+          -0.25 + swayY + this.recoilKick * 0.03,
+          -0.58 + this.recoilKick * 0.14,
+        );
+        this.weaponGroup.rotation.set(
+          this.recoilKick * 0.22,
+          -mouseNDC.x * 0.08,
+          0,
+        );
+        this.magMesh.position.y = -0.09;
+      }
     }
 
     const posAttr = this.rain.geometry.attributes.position;

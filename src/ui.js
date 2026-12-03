@@ -10,6 +10,10 @@ export class HUD {
     this.mistakesEl = document.getElementById("hud-mistakes");
     this.actionGuideEl = document.getElementById("action-guide");
 
+    // 円形リロードカーソル
+    this.reloadCursorEl = document.getElementById("reload-cursor");
+    this.rcProgressEl = document.getElementById("rc-progress");
+
     this.sniperScopeEl = document.getElementById("sniper-scope");
 
     // 真四角中央警告ポップアップ
@@ -20,17 +24,24 @@ export class HUD {
     this.sqBodyEl = document.getElementById("sq-body");
     this.squareAlertTimeout = null;
 
-    // 狙撃銃ピップ
+    // [1] 狙撃銃
     this.rifleStatusEl = document.getElementById("rifle-status");
     this.bulletPips = Array.from(
       document.querySelectorAll("#bullet-pips .b-pip"),
     );
+    this.rifleReloadBarEl = document.getElementById("rifle-reload-bar");
 
-    // 落下物ピップ
+    // [2] 落下物
     this.ammoPips = Array.from(document.querySelectorAll("#ammo-pips .pip"));
     this.ammoBarEl = document.getElementById("ammo-bar");
 
-    // 閃光弾
+    // [3] 小石投擲
+    this.pebblePips = Array.from(
+      document.querySelectorAll("#pebble-pips .p-pip"),
+    );
+    this.pebbleBarEl = document.getElementById("pebble-bar");
+
+    // [4] 閃光弾
     this.flashStatusEl = document.getElementById("flash-status");
     this.flashCdBarEl = document.getElementById("flash-cd-bar");
 
@@ -63,7 +74,19 @@ export class HUD {
     this.actionGuideEl.className = `guide-${level}`;
   }
 
-  // 真四角に近い中央緊急警告ウィンドウを表示
+  updateReloadCursor(clientX, clientY, isReloading, progress) {
+    if (!isReloading) {
+      this.reloadCursorEl.classList.add("hidden");
+      return;
+    }
+    this.reloadCursorEl.classList.remove("hidden");
+    this.reloadCursorEl.style.left = `${clientX}px`;
+    this.reloadCursorEl.style.top = `${clientY}px`;
+    const circumference = 113.1;
+    const offset = circumference * (1 - Math.max(0, Math.min(1, progress)));
+    this.rcProgressEl.style.strokeDashoffset = String(offset);
+  }
+
   showSquareAlert({
     header = "⚠ CRITICAL ALERT",
     icon = "!",
@@ -81,7 +104,6 @@ export class HUD {
     this.sqBodyEl.textContent = body;
 
     this.squareAlertEl.className = tone === "amber" ? "tone-amber" : "";
-    // アニメーション再トリガー
     void this.squareAlertEl.offsetWidth;
 
     this.squareAlertTimeout = setTimeout(() => {
@@ -100,7 +122,6 @@ export class HUD {
     this.scoreEl.textContent = state.score;
     this.mistakesEl.textContent = `${state.mistakes} / ${state.maxMistakes}`;
 
-    // スナイパースコープ表示（ズーム中）
     this.sniperScopeEl.classList.toggle("hidden", !state.isZooming);
 
     if (state.combo >= 2) {
@@ -111,23 +132,30 @@ export class HUD {
       this.comboBoxEl.classList.add("hidden");
     }
 
-    // [1] 狙撃銃残弾ピップ
+    // [1] 狙撃銃ピップ＆リロードゲージ
     this.bulletPips.forEach((pip, idx) => {
       pip.classList.toggle("ready", idx < state.bullets);
     });
-    if (state.isReloading) {
-      this.rifleStatusEl.textContent = "RELOAD...";
-      this.rifleStatusEl.classList.remove("ready");
-    } else {
-      this.rifleStatusEl.textContent = `${state.bullets} / ${CONFIG.RIFLE_MAG_SIZE}`;
-      this.rifleStatusEl.classList.toggle("ready", state.bullets > 0);
-    }
+    this.rifleStatusEl.textContent = `${state.bullets} / ${CONFIG.RIFLE_MAG_SIZE}`;
+    this.rifleStatusEl.classList.toggle(
+      "ready",
+      !state.isReloading && state.bullets > 0,
+    );
+    this.rifleReloadBarEl.style.width = state.isReloading
+      ? `${state.reloadProgress * 100}%`
+      : "0%";
 
-    // [2] 落下物ストックピップ
+    // [2] 落下物ピップ
     this.ammoPips.forEach((pip, idx) => {
       pip.classList.toggle("ready", idx < state.ammo);
     });
     this.ammoBarEl.style.width = `${state.ammoChargeRatio * 100}%`;
+
+    // [3] 小石ストックピップ＆補充バー
+    this.pebblePips.forEach((pip, idx) => {
+      pip.classList.toggle("ready", idx < state.pebbles);
+    });
+    this.pebbleBarEl.style.width = `${state.pebbleChargeRatio * 100}%`;
 
     // [4] 閃光弾クールダウン
     const flashReady = state.flashCooldown <= 0;

@@ -26,7 +26,6 @@ export class SoundFX {
     let lastOut = 0;
     for (let i = 0; i < length; i++) {
       const white = Math.random() * 2 - 1;
-      // ピンクノイズ寄りの自然な質感もブレンド
       data[i] = (lastOut + 0.08 * white) / 1.08;
       lastOut = data[i];
       data[i] *= 2.4;
@@ -57,12 +56,10 @@ export class SoundFX {
     this.rainGain = gain;
   }
 
-  // 重厚な狙撃銃の発砲音（低音キック＋火薬炸裂ノイズ＋反響エコー＋薬莢落下音）
   playGunshot(isHeadshot = false) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
 
-    // 1. 胸に響く低音パンチ
     const punch = this.ctx.createOscillator();
     const punchGain = this.ctx.createGain();
     punch.type = "triangle";
@@ -75,7 +72,6 @@ export class SoundFX {
     punch.start(now);
     punch.stop(now + 0.27);
 
-    // 2. 火薬の炸裂音＆ビル反響ディレイ
     if (this.noiseBuffer) {
       [0, 0.11, 0.24].forEach((delay, idx) => {
         const noise = this.ctx.createBufferSource();
@@ -100,7 +96,6 @@ export class SoundFX {
       });
     }
 
-    // 3. 薬莢が床に転がる高音メタリック音
     [0.28, 0.37].forEach((t, i) => {
       const shell = this.ctx.createOscillator();
       const sGain = this.ctx.createGain();
@@ -114,7 +109,6 @@ export class SoundFX {
       shell.stop(now + t + 0.05);
     });
 
-    // 4. ヘッドショット時のクリティカル破砕音
     if (isHeadshot) {
       const crit = this.ctx.createOscillator();
       const cGain = this.ctx.createGain();
@@ -146,7 +140,6 @@ export class SoundFX {
     osc.stop(now + 0.045);
   }
 
-  // マガジン交換＆ボルト操作の3段階リロード音
   playReload() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
@@ -250,22 +243,53 @@ export class SoundFX {
     }
   }
 
-  playPebble() {
+  // 小石を投げた瞬間の軽い風切り音
+  playPebbleThrow() {
+    if (!this.ctx || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.exponentialRampToValueAtTime(1150, now + 0.14);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(now);
+    src.stop(now + 0.17);
+  }
+
+  // 小石がアスファルトに着弾してコンッ・コロコロと跳ねる音
+  playPebbleImpact() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(1450, now);
-    osc.frequency.exponentialRampToValueAtTime(620, now + 0.09);
+    const bounces = [
+      { t: 0.0, f: 1650, v: 0.15 },
+      { t: 0.12, f: 1920, v: 0.09 },
+      { t: 0.21, f: 2150, v: 0.045 },
+    ];
+    bounces.forEach((b) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(b.f, now + b.t);
+      osc.frequency.exponentialRampToValueAtTime(640, now + b.t + 0.055);
 
-    gain.gain.setValueAtTime(0.1, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      gain.gain.setValueAtTime(b.v, now + b.t);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + b.t + 0.065);
 
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.12);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now + b.t);
+      osc.stop(now + b.t + 0.07);
+    });
   }
 
   playFlashbang() {
@@ -315,7 +339,6 @@ export class SoundFX {
     osc.stop(now + 0.2);
   }
 
-  // 中央スクエア警告ポップアップ用の戦術アラーム＆鼓動音
   playSquareAlert() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
@@ -334,7 +357,6 @@ export class SoundFX {
       beep.stop(now + offset + 0.14);
     });
 
-    // 心臓の鼓動（ドクン・ドクン）
     [0.05, 0.26].forEach((beat, idx) => {
       const heart = this.ctx.createOscillator();
       const hGain = this.ctx.createGain();

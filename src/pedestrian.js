@@ -7,13 +7,26 @@ export class PedestrianManager {
     this.scene = scene;
     this.effects = effects;
     this.list = [];
+    this.elapsed = 0;
 
     this.shoeMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       roughness: 0.8,
     });
     this.faceShadowMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
-    this.eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1e42 });
+    this.eyeFlareMat = new THREE.MeshBasicMaterial({
+      color: 0xff4d6d,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+    });
+    this.haloMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.95,
+    });
   }
 
   _buildHumanoidRig(coatColor, pantsColor, castShadow, anomaly) {
@@ -86,21 +99,43 @@ export class PedestrianManager {
     );
     faceShadow.position.set(0, 0.015, 0.14);
 
+    // 気づいた時に強烈に光る異形の双眸＋鋭い横長の光線フレア
     const leftEye = new THREE.Mesh(
-      new THREE.SphereGeometry(0.032, 6, 6),
+      new THREE.SphereGeometry(0.042, 8, 8),
       this.eyeMat,
     );
-    leftEye.position.set(-0.052, 0.015, 0.16);
+    leftEye.position.set(-0.055, 0.015, 0.165);
     const rightEye = new THREE.Mesh(
-      new THREE.SphereGeometry(0.032, 6, 6),
+      new THREE.SphereGeometry(0.042, 8, 8),
       this.eyeMat,
     );
-    rightEye.position.set(0.052, 0.015, 0.16);
+    rightEye.position.set(0.055, 0.015, 0.165);
+
+    const flareH = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.75, 0.032),
+      this.eyeFlareMat,
+    );
+    flareH.position.set(0, 0.015, 0.18);
+    const flareV = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.032, 0.36),
+      this.eyeFlareMat,
+    );
+    flareV.position.set(0, 0.015, 0.18);
+
     const eyesGroup = new THREE.Group();
-    eyesGroup.add(leftEye, rightEye);
+    eyesGroup.add(leftEye, rightEye, flareH, flareV);
     eyesGroup.visible = false;
 
-    headPivot.add(head, faceShadow, eyesGroup);
+    // 気づいた個体の上に浮かび上がる赤い警告ロックオンリング
+    const threatHalo = new THREE.Mesh(
+      new THREE.RingGeometry(0.28, 0.38, 24),
+      this.haloMat,
+    );
+    threatHalo.rotation.x = -Math.PI / 2;
+    threatHalo.position.set(0, 0.42, 0);
+    threatHalo.visible = false;
+
+    headPivot.add(head, faceShadow, eyesGroup, threatHalo);
     if (anomaly && anomaly.headBackward) {
       headPivot.rotation.y = Math.PI;
     }
@@ -175,7 +210,6 @@ export class PedestrianManager {
     const leftLeg = createLeg(1);
     const rightLeg = createLeg(-1);
 
-    // FPS射撃判定用のメッシュリスト（頭部を最優先）
     const hitMeshes = [
       head,
       chest,
@@ -196,6 +230,7 @@ export class PedestrianManager {
       headPivot,
       headMesh: head,
       eyesGroup,
+      threatHalo,
       leftArm,
       rightArm,
       leftLeg,
@@ -295,7 +330,6 @@ export class PedestrianManager {
       infectCooldown: 2.0,
     };
 
-    // レイキャスト逆引き用の参照をメッシュに紐付け
     rig.hitMeshes.forEach((m) => {
       m.userData = {
         ped,
@@ -316,14 +350,12 @@ export class PedestrianManager {
     return meshes;
   }
 
-  // FPS銃撃の着弾判定（頭部一撃即死 / 胴体2発・1発目で正体暴露＆ひるみ）
   hitByBullet(ped, part) {
     const idx = this.list.indexOf(ped);
     if (idx === -1) return { result: "NONE" };
 
     const isHeadshot = part === "HEAD";
 
-    // 一般人に誤射した場合
     if (!ped.isAnomaly) {
       this.effects.spawnShatter(ped.group.position, false, isHeadshot);
       this.effects.spawnPaintSplat(ped.group.position);
@@ -331,8 +363,8 @@ export class PedestrianManager {
       return { result: "CIVILIAN" };
     }
 
-    // 異変に命中した場合
-    const damage = isHeadshot || ped.exposed ? 2 : 1;
+    const damage =
+      isHeadshot || ped.exposed || ped.climbState !== "NONE" ? 2 : 1;
     ped.hp -= damage;
 
     if (ped.hp <= 0) {
@@ -346,19 +378,9 @@ export class PedestrianManager {
       };
     }
 
-    // 胴体に1発目命中：正体を露呈させてひるませ、壁登りも中断
     ped.exposed = true;
     ped.eyesGroup.visible = true;
     ped.stunTimer = 1.6;
-    if (ped.climbState !== "NONE") {
-      ped.climbState = "NONE";
-      ped.group.position.y = 0.24;
-      ped.group.position.z = Math.min(
-        ped.group.position.z,
-        CONFIG.WALL_Z - 1.2,
-      );
-      ped.group.rotation.set(0, Math.atan2(ped.dir.x, ped.dir.z), 0);
-    }
     this._resetPose(ped);
     ped.chestPivot.rotation.x = -0.32;
     ped.neckPivot.rotation.z = 0.42;
@@ -391,6 +413,16 @@ export class PedestrianManager {
 
   setThermoMode(enabled) {
     for (const p of this.list) {
+      // 視線に気づいて変貌した凝視者はサーモ有無に関わらず暗黒＆赤熱脈動で強烈に目立たせる
+      if (p.climbState !== "NONE") {
+        const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 18);
+        p.coatMat.color.setHex(0x140408);
+        p.coatMat.emissive.setHex(pulse > 0.5 ? 0xdc2626 : 0x7f1d1d);
+        p.pantsMat.color.setHex(0x090204);
+        p.pantsMat.emissive.setHex(0x991b1b);
+        continue;
+      }
+
       if (!enabled) {
         if (p.exposed && p.isAnomaly) {
           p.coatMat.color.setHex(0xf43f5e);
@@ -508,21 +540,28 @@ export class PedestrianManager {
     p.rightLeg.knee.rotation.set(1.45 - Math.max(0, c) * 0.5, 0, 0);
   }
 
+  // 視線に気づいた瞬間のホラー変貌（赤熱フレア・暗黒赤熱脈動・頭上ロックオンリング・瘴気バースト）
   _awakenClimber(p, onGazeDetected) {
     if (p.climbState !== "NONE" || p.stunTimer > 0) return;
     p.climbState = "GAZING";
-    p.climbTimer = 1.6;
+    p.climbTimer = 1.65;
     p.climbTargetX = THREE.MathUtils.clamp(p.group.position.x, -16, 16);
+
     p.eyesGroup.visible = true;
+    p.threatHalo.visible = true;
+    this.effects.spawnAwakenBurst(p.group.position);
 
     this._resetPose(p);
     const toCamX = CONFIG.CAMERA_POS.x - p.group.position.x;
     const toCamZ = CONFIG.CAMERA_POS.z - p.group.position.z;
     p.group.rotation.y = Math.atan2(toCamX, toCamZ);
 
-    p.chestPivot.rotation.x = -0.12;
-    p.neckPivot.rotation.set(-0.55, 0, 0.34);
-    p.headPivot.rotation.set(-0.25, 0, 0.18);
+    // 首を不気味に折れ曲げ、腕を異様に広げたホラー姿勢
+    p.chestPivot.rotation.x = -0.18;
+    p.neckPivot.rotation.set(-0.62, 0, 0.52);
+    p.headPivot.rotation.set(-0.28, 0, 0.25);
+    p.leftArm.shoulder.rotation.set(-0.35, 0, 0.42);
+    p.rightArm.shoulder.rotation.set(-0.35, 0, -0.42);
 
     if (onGazeDetected) onGazeDetected();
   }
@@ -542,6 +581,7 @@ export class PedestrianManager {
         p.exposed = true;
         p.stunTimer = CONFIG.FLASH_STUN_DURATION;
         p.eyesGroup.visible = true;
+        p.threatHalo.visible = false;
 
         if (p.climbState !== "NONE") {
           climberStopped = true;
@@ -673,6 +713,7 @@ export class PedestrianManager {
   }
 
   update(dt, thermoEnabled, callbacks = {}) {
+    this.elapsed += dt;
     const {
       onAnomalyEscaped,
       onWindowBreached,
@@ -683,6 +724,12 @@ export class PedestrianManager {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       p.lifeTime += dt;
+
+      if (p.threatHalo.visible) {
+        p.threatHalo.rotation.z += dt * 4.5;
+        const s = 1 + Math.sin(this.elapsed * 16) * 0.22;
+        p.threatHalo.scale.set(s, s, 1);
+      }
 
       if (p.stunTimer > 0) {
         p.stunTimer -= dt;
@@ -697,8 +744,8 @@ export class PedestrianManager {
 
       if (p.climbState === "GAZING") {
         p.climbTimer -= dt;
-        p.neckPivot.rotation.z = 0.34 + (Math.random() - 0.5) * 0.18;
-        p.headPivot.rotation.y = (Math.random() - 0.5) * 0.14;
+        p.neckPivot.rotation.z = 0.52 + (Math.random() - 0.5) * 0.22;
+        p.headPivot.rotation.y = (Math.random() - 0.5) * 0.18;
         if (p.climbTimer <= 0) {
           p.climbState = "RUSH_WALL";
           this._resetPose(p);

@@ -21,6 +21,41 @@ body {
     cursor: crosshair;
 }
 
+/* マウス追従型円形リロードインジケーター */
+#reload-cursor {
+    position: fixed;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 7;
+}
+
+#reload-cursor.hidden {
+    display: none;
+}
+
+#reload-cursor svg {
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+}
+
+.rc-bg {
+    fill: none;
+    stroke: rgba(15, 23, 42, 0.72);
+    stroke-width: 4;
+}
+
+.rc-fg {
+    fill: none;
+    stroke: #f87171;
+    stroke-width: 4;
+    stroke-linecap: round;
+    stroke-dasharray: 113.1;
+    stroke-dashoffset: 113.1;
+}
+
 /* スナイパースコープオーバーレイ */
 #sniper-scope {
     position: fixed;
@@ -515,7 +550,7 @@ body {
     flex-direction: column;
     justify-content: center;
     gap: 5px;
-    min-width: 142px;
+    min-width: 146px;
 }
 
 .tool-slot.active {
@@ -531,6 +566,12 @@ body {
     box-shadow: 0 0 14px rgba(248, 113, 113, 0.35);
 }
 
+#tool-pebble.active {
+    border-color: #facc15;
+    background: rgba(62, 46, 10, 0.92);
+    box-shadow: 0 0 14px rgba(250, 204, 21, 0.35);
+}
+
 #tool-flash.active {
     border-color: #a5f3fc;
     background: rgba(12, 54, 74, 0.94);
@@ -542,16 +583,6 @@ body {
     align-items: center;
     justify-content: space-between;
     gap: 6px;
-}
-
-.tool-sub {
-    font-size: 10px;
-    color: #94a3b8;
-}
-
-.reload-hint {
-    font-size: 10px;
-    color: #cbd5e1;
 }
 
 .ammo-row {
@@ -591,13 +622,40 @@ body {
     box-shadow: 0 0 6px rgba(56, 189, 248, 0.7);
 }
 
+.p-pip {
+    width: 11px;
+    height: 7px;
+    border-radius: 2px;
+    background: #1e293b;
+    border: 1px solid #475569;
+}
+
+.p-pip.ready {
+    background: #facc15;
+    border-color: #fef08a;
+    box-shadow: 0 0 6px rgba(250, 204, 21, 0.7);
+}
+
 .ammo-track {
-    width: 48px;
+    flex: 1;
+    min-width: 42px;
     height: 4px;
     background: #1e293b;
 }
 
+#rifle-reload-bar {
+    width: 0%;
+    height: 100%;
+    background: #f87171;
+}
+
 #ammo-bar {
+    width: 0%;
+    height: 100%;
+    background: #38bdf8;
+}
+
+#pebble-bar {
     width: 0%;
     height: 100%;
     background: #facc15;

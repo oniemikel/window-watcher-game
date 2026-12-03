@@ -16,7 +16,7 @@ export const CONFIG = {
   // [1] FPS狙撃銃設定
   RIFLE_MAG_SIZE: 6,
   RIFLE_FIRE_COOLDOWN: 0.28,
-  RIFLE_RELOAD_TIME: 1.55,
+  RIFLE_RELOAD_TIME: 1.5,
 
   // [2] 落下トラップ設定（範囲制圧ストック）
   MAX_AMMO: 2,
@@ -25,9 +25,11 @@ export const CONFIG = {
   TRAP_RADIUS: 2.35,
   PANIC_RADIUS: 8.5,
 
-  // [3] 小石誘導設定
+  // [3] 小石投擲設定（ストック制＋放物線投擲）
+  MAX_PEBBLES: 3,
+  PEBBLE_RECHARGE_TIME: 4.5,
+  PEBBLE_FLIGHT_TIME: 0.62,
   PEBBLE_RADIUS: 7.0,
-  PEBBLE_COOLDOWN: 0.5,
 
   // [4] 閃光弾設定（切り札ガジェット）
   FLASH_RADIUS: 9.5,

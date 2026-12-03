@@ -31,16 +31,22 @@ const state = {
   combo: 0,
   maxCombo: 0,
 
-  // [1] FPS狙撃銃ステータス
+  // [1] FPS狙撃銃
   bullets: CONFIG.RIFLE_MAG_SIZE,
   fireCooldown: 0,
   isReloading: false,
   reloadTimer: 0,
+  reloadProgress: 0,
 
-  // [2] 落下物ステータス
+  // [2] 落下物
   ammo: CONFIG.MAX_AMMO,
   ammoTimer: 0,
   ammoChargeRatio: 0,
+
+  // [3] 小石投擲（ストック制）
+  pebbles: CONFIG.MAX_PEBBLES,
+  pebbleTimer: 0,
+  pebbleChargeRatio: 0,
 
   tool: "RIFLE",
   flashCooldown: 0,
@@ -51,7 +57,6 @@ const state = {
   isZooming: false,
 
   spawnTimer: 0,
-  pebbleCooldown: 0,
   hitstopTimer: 0,
 
   blackoutTriggered: false,
@@ -65,6 +70,9 @@ const state = {
 };
 
 const mouseNDC = new THREE.Vector2(0, 0);
+const mouseClient = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+const panOffset = new THREE.Vector2(0, 0);
+const keysHeld = {};
 
 function showTemporaryGuide(text, level, duration = 3.0) {
   state.tempGuideText = text;
@@ -83,7 +91,7 @@ function handleGazeDetected() {
     header: "⚠ EMERGENCY // GAZE DETECTED",
     icon: "👁",
     title: "視線に気づかれた！",
-    body: "異変が監視窓へ突進中！赤いマーカー地点を[1]狙撃銃か[4]閃光弾で阻止せよ！",
+    body: "異変が監視窓へ突進中！赤く発光する個体を[1]狙撃銃か[4]閃光弾で阻止せよ！",
     tone: "red",
     duration: 2800,
   });
@@ -137,40 +145,49 @@ function registerCivilianMistake() {
   }
 }
 
-const traps = new TrapManager(gameScene.scene, sound, (impactPoint) => {
-  const { anomaliesHit, civiliansHit } = pedestrians.checkImpact(impactPoint);
-  pedestrians.triggerPanic(impactPoint, handleGazeDetected);
+const traps = new TrapManager(
+  gameScene.scene,
+  sound,
+  // 落下トラップ着弾時のコールバック
+  (impactPoint) => {
+    const { anomaliesHit, civiliansHit } = pedestrians.checkImpact(impactPoint);
+    pedestrians.triggerPanic(impactPoint, handleGazeDetected);
 
-  effects.spawnImpactExplosion(impactPoint, anomaliesHit.length > 0);
+    effects.spawnImpactExplosion(impactPoint, anomaliesHit.length > 0);
 
-  sound.playImpact(anomaliesHit.length > 0, civiliansHit.length > 0);
-  gameScene.triggerShake(anomaliesHit.length > 0 ? 0.65 : 0.3, 0.26);
-  hud.triggerFlash(0.38);
-  state.hitstopTimer = CONFIG.HITSTOP_DURATION;
+    sound.playImpact(anomaliesHit.length > 0, civiliansHit.length > 0);
+    gameScene.triggerShake(anomaliesHit.length > 0 ? 0.65 : 0.3, 0.26);
+    hud.triggerFlash(0.38);
+    state.hitstopTimer = CONFIG.HITSTOP_DURATION;
 
-  if (anomaliesHit.length >= 2) {
-    const bonus = CONFIG.SCORE_MULTI_KILL_BONUS * (anomaliesHit.length - 1);
-    state.score += bonus;
-    hud.pushFeed(
-      `★ MULTI KILL! ${anomaliesHit.length}体同時始末ボーナス (+${bonus})`,
-      "gold",
-    );
-  }
+    if (anomaliesHit.length >= 2) {
+      const bonus = CONFIG.SCORE_MULTI_KILL_BONUS * (anomaliesHit.length - 1);
+      state.score += bonus;
+      hud.pushFeed(
+        `★ MULTI KILL! ${anomaliesHit.length}体同時始末ボーナス (+${bonus})`,
+        "gold",
+      );
+    }
 
-  anomaliesHit.forEach((anomaly) => awardAnomalyKill(anomaly, false));
-  civiliansHit.forEach(() => registerCivilianMistake());
-});
+    anomaliesHit.forEach((anomaly) => awardAnomalyKill(anomaly, false));
+    civiliansHit.forEach(() => registerCivilianMistake());
+  },
+  // 小石が放物線を描いて着弾した瞬間のコールバック
+  (landedPoint) => {
+    effects.spawnPebbleRipple(landedPoint);
+    pedestrians.reactToPebble(landedPoint, {
+      onGazeDetected: handleGazeDetected,
+      onDeafDetected: handleDeafDetected,
+    });
+  },
+);
 
 function startReload() {
   if (state.isReloading || state.bullets >= CONFIG.RIFLE_MAG_SIZE) return;
   state.isReloading = true;
   state.reloadTimer = CONFIG.RIFLE_RELOAD_TIME;
+  state.reloadProgress = 0;
   sound.playReload();
-  showTemporaryGuide(
-    "🔄 狙撃銃リロード中... (1.5秒)",
-    "info",
-    CONFIG.RIFLE_RELOAD_TIME,
-  );
 }
 
 function fireRifle() {
@@ -201,7 +218,6 @@ function fireRifle() {
       ? "BODY"
       : "NONE";
 
-  // FPS銃声・リコイル・マズルフラッシュ・薬莢排出・トレーサー
   sound.playGunshot(isHeadshot);
   gameScene.triggerWeaponRecoil();
   gameScene.triggerShake(isHeadshot ? 0.42 : 0.22, isHeadshot ? 0.2 : 0.12);
@@ -210,7 +226,6 @@ function fireRifle() {
   const { muzzlePos, right } = gameScene.getMuzzleWorldData();
   effects.spawnBulletShot(muzzlePos, targetPoint, right, hitType);
 
-  // 銃声に驚いて周囲の歩行者がパニック反応
   pedestrians.triggerPanic(targetPoint, handleGazeDetected);
 
   if (hitOutcome.result === "KILLED") {
@@ -226,7 +241,6 @@ function fireRifle() {
     registerCivilianMistake();
   }
 
-  // 最後の1発を撃ち切ったら自動リロード開始
   if (state.bullets === 0 && state.running) {
     startReload();
   }
@@ -243,11 +257,13 @@ function startShift() {
   traps.reset();
   effects.reset();
   hud.hideSquareAlert();
+  hud.updateReloadCursor(0, 0, false, 0);
   gameScene.setClimberTarget(null);
   gameScene.setBlackout(false);
 
   glassCrack.classList.add("hidden");
   terrorVignette.style.opacity = "0";
+  panOffset.set(0, 0);
 
   state.running = true;
   state.timeLeft = CONFIG.SHIFT_DURATION;
@@ -261,12 +277,17 @@ function startShift() {
   state.fireCooldown = 0;
   state.isReloading = false;
   state.reloadTimer = 0;
+  state.reloadProgress = 0;
 
   state.ammo = CONFIG.MAX_AMMO;
   state.ammoTimer = 0;
   state.ammoChargeRatio = 0;
-  state.flashCooldown = 0;
 
+  state.pebbles = CONFIG.MAX_PEBBLES;
+  state.pebbleTimer = 0;
+  state.pebbleChargeRatio = 0;
+
+  state.flashCooldown = 0;
   state.thermoEnergy = 100;
   state.thermoOverheated = false;
   state.spawnTimer = 0.2;
@@ -306,8 +327,10 @@ function endShift(reason) {
   state.thermoActive = false;
   state.blackoutActive = false;
   state.isZooming = false;
+  state.isReloading = false;
   terrorVignette.style.opacity = "0";
   hud.hideSquareAlert();
+  hud.updateReloadCursor(0, 0, false, 0);
   gameScene.setBlackout(false);
   gameScene.setClimberTarget(null);
 
@@ -348,6 +371,8 @@ function endShift(reason) {
 }
 
 window.addEventListener("mousemove", (e) => {
+  mouseClient.x = e.clientX;
+  mouseClient.y = e.clientY;
   mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
   mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
 });
@@ -369,30 +394,22 @@ window.addEventListener("mousedown", (e) => {
 
     if (state.tool === "DROP") {
       if (state.ammo <= 0) {
-        showTemporaryGuide(
-          "⏳ 落下物リロード中！[1]狙撃銃で対応せよ",
-          "alert",
-          1.6,
-        );
+        sound.playEmptyClick();
         return;
       }
       state.ammo -= 1;
       traps.dropAt(point);
-    } else if (state.tool === "PEBBLE" && state.pebbleCooldown <= 0) {
-      state.pebbleCooldown = CONFIG.PEBBLE_COOLDOWN;
-      sound.playPebble();
-      effects.spawnPebbleRipple(point);
-      pedestrians.reactToPebble(point, {
-        onGazeDetected: handleGazeDetected,
-        onDeafDetected: handleDeafDetected,
-      });
+    } else if (state.tool === "PEBBLE") {
+      if (state.pebbles <= 0) {
+        sound.playEmptyClick();
+        return;
+      }
+      state.pebbles -= 1;
+      const startPos = gameScene.getThrowOriginWorld();
+      traps.throwPebbleAt(startPos, point);
     } else if (state.tool === "FLASH") {
       if (state.flashCooldown > 0) {
-        showTemporaryGuide(
-          `⏳ 閃光弾チャージ中（あと ${state.flashCooldown.toFixed(1)} 秒）`,
-          "alert",
-          1.4,
-        );
+        sound.playEmptyClick();
         return;
       }
       state.flashCooldown = CONFIG.FLASH_COOLDOWN;
@@ -448,6 +465,7 @@ window.addEventListener("wheel", (e) => {
 });
 
 window.addEventListener("keydown", (e) => {
+  keysHeld[e.code] = true;
   if (e.code === "Digit1") setTool("RIFLE");
   if (e.code === "Digit2") setTool("DROP");
   if (e.code === "Digit3") setTool("PEBBLE");
@@ -460,6 +478,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("keyup", (e) => {
+  keysHeld[e.code] = false;
   if (e.code === "Space") state.thermoHeld = false;
 });
 
@@ -472,8 +491,28 @@ function animate(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
+  // WASD / 矢印キーによる視点パン操作
+  if (state.running) {
+    const panSpeed = 1.45;
+    if (keysHeld["KeyA"] || keysHeld["ArrowLeft"]) panOffset.x -= panSpeed * dt;
+    if (keysHeld["KeyD"] || keysHeld["ArrowRight"])
+      panOffset.x += panSpeed * dt;
+    if (keysHeld["KeyW"] || keysHeld["ArrowUp"]) panOffset.y += panSpeed * dt;
+    if (keysHeld["KeyS"] || keysHeld["ArrowDown"]) panOffset.y -= panSpeed * dt;
+    panOffset.x = THREE.MathUtils.clamp(panOffset.x, -0.85, 0.85);
+    panOffset.y = THREE.MathUtils.clamp(panOffset.y, -0.65, 0.65);
+  }
+
   gameScene.raycastGround(mouseNDC);
-  gameScene.update(dt, mouseNDC, state.isZooming, state.tool);
+  gameScene.update(
+    dt,
+    mouseNDC,
+    panOffset,
+    state.isZooming,
+    state.tool,
+    state.isReloading,
+    state.reloadProgress,
+  );
 
   if (state.running) {
     if (state.hitstopTimer > 0) {
@@ -491,17 +530,26 @@ function animate(now) {
       return;
     }
 
-    // 1. 狙撃銃のクールダウン＆リロード進行
+    // 1. 狙撃銃のクールダウン＆リロード進行（カーソル円形ゲージで表示）
     if (state.fireCooldown > 0) {
       state.fireCooldown = Math.max(0, state.fireCooldown - dt);
     }
     if (state.isReloading) {
       state.reloadTimer -= dt;
+      state.reloadProgress =
+        1 - Math.max(0, state.reloadTimer) / CONFIG.RIFLE_RELOAD_TIME;
       if (state.reloadTimer <= 0) {
         state.isReloading = false;
+        state.reloadProgress = 0;
         state.bullets = CONFIG.RIFLE_MAG_SIZE;
       }
     }
+    hud.updateReloadCursor(
+      mouseClient.x,
+      mouseClient.y,
+      state.isReloading,
+      state.reloadProgress,
+    );
 
     // 2. 落下物ストックのリチャージ
     if (state.ammo < CONFIG.MAX_AMMO) {
@@ -520,12 +568,29 @@ function animate(now) {
       state.ammoChargeRatio = 0;
     }
 
-    // 3. 閃光弾クールダウン
+    // 3. 小石ストックのリチャージ
+    if (state.pebbles < CONFIG.MAX_PEBBLES) {
+      state.pebbleTimer += dt;
+      state.pebbleChargeRatio = Math.min(
+        1,
+        state.pebbleTimer / CONFIG.PEBBLE_RECHARGE_TIME,
+      );
+      if (state.pebbleTimer >= CONFIG.PEBBLE_RECHARGE_TIME) {
+        state.pebbles += 1;
+        state.pebbleTimer = 0;
+        state.pebbleChargeRatio = 0;
+      }
+    } else {
+      state.pebbleTimer = 0;
+      state.pebbleChargeRatio = 0;
+    }
+
+    // 4. 閃光弾クールダウン
     if (state.flashCooldown > 0) {
       state.flashCooldown = Math.max(0, state.flashCooldown - dt);
     }
 
-    // 4. 突発イベント（停電＆通行ラッシュ）
+    // 5. 突発イベント（停電＆通行ラッシュ）
     if (!state.blackoutTriggered && state.timeLeft <= 46) {
       state.blackoutTriggered = true;
       state.blackoutActive = true;
@@ -558,7 +623,7 @@ function animate(now) {
       );
     }
 
-    // 5. サーモレンズ管理
+    // 6. サーモレンズ管理
     const prevThermo = state.thermoActive;
     if (state.thermoHeld && !state.thermoOverheated && state.thermoEnergy > 0) {
       state.thermoActive = true;
@@ -584,7 +649,7 @@ function animate(now) {
       sound.playThermo(state.thermoActive);
     }
 
-    // 6. スポーン制御
+    // 7. スポーン制御
     const difficultyBoost = Math.max(0.55, 1 - (state.shiftLevel - 1) * 0.12);
     const rushFactor = state.timeLeft <= 22 ? 0.58 : 1.0;
     const anomalyRatio = Math.min(
@@ -596,10 +661,6 @@ function animate(now) {
     if (state.spawnTimer <= 0) {
       pedestrians.spawn(null, anomalyRatio);
       state.spawnTimer = CONFIG.SPAWN_INTERVAL * difficultyBoost * rushFactor;
-    }
-
-    if (state.pebbleCooldown > 0) {
-      state.pebbleCooldown -= dt;
     }
 
     traps.update(dt);
@@ -633,7 +694,7 @@ function animate(now) {
       },
     });
 
-    // 7. 行動ガイドの優先度更新
+    // 8. 行動ガイドの優先度更新
     const climberTarget = pedestrians.getActiveClimberTarget();
     gameScene.setClimberTarget(climberTarget);
 
@@ -642,7 +703,7 @@ function animate(now) {
         0.55 + Math.sin(now * 0.015) * 0.35,
       );
       hud.setActionGuide(
-        "⚠ 緊急：視線に気づかれた！赤いマーカー地点を【狙撃銃 [1]】か【閃光弾 [4]】で撃ち抜け！",
+        "⚠ 緊急：視線に気づかれた！赤熱発光する個体を【狙撃銃 [1]】か【閃光弾 [4]】で撃ち抜け！",
         "warn",
       );
     } else {
@@ -662,7 +723,7 @@ function animate(now) {
         );
       } else {
         hud.setActionGuide(
-          `観察中（弾数 ${state.bullets}/${CONFIG.RIFLE_MAG_SIZE} ／ 室外機 ${state.ammo}/${CONFIG.MAX_AMMO}）：違和感を見極めて排除せよ`,
+          "観察中：歩き方・影・体温・接触行動に違和感のある個体を排除せよ",
           "normal",
         );
       }

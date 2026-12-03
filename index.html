@@ -16,6 +16,14 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
+  <!-- マウス追従型円形リロードインジケーター -->
+  <div id="reload-cursor" class="hidden">
+    <svg viewBox="0 0 44 44">
+      <circle class="rc-bg" cx="22" cy="22" r="18" />
+      <circle id="rc-progress" class="rc-fg" cx="22" cy="22" r="18" />
+    </svg>
+  </div>
+
   <!-- スナイパースコープオーバーレイ（右クリックズーム時） -->
   <div id="sniper-scope" class="hidden">
     <div class="scope-ring">
@@ -72,7 +80,7 @@
       </div>
     </div>
 
-    <!-- 真ん中上部：常時行動ガイド＆通常ヒット通知 -->
+    <!-- 真ん中上部：常時行動ガイド＆ヒット通知 -->
     <div id="center-alerts">
       <div id="action-guide" class="guide-normal">
         観察中：歩き方・影・体温に違和感のある個体を【狙撃銃 [1]】で撃ち抜け
@@ -96,7 +104,9 @@
               <span class="b-pip ready"></span>
               <span class="b-pip ready"></span>
             </div>
-            <span class="reload-hint">[R]装填</span>
+            <div class="ammo-track">
+              <div id="rifle-reload-bar"></div>
+            </div>
           </div>
         </div>
 
@@ -117,9 +127,18 @@
 
         <div id="tool-pebble" class="tool-slot">
           <div class="tool-title">
-            <span class="key">[3]</span> 小石誘導 (LURE)
+            <span class="key">[3]</span> 小石投擲 (LURE)
           </div>
-          <div class="tool-sub">音で反応テスト</div>
+          <div class="ammo-row">
+            <div id="pebble-pips" class="ammo-pips">
+              <span class="p-pip ready"></span>
+              <span class="p-pip ready"></span>
+              <span class="p-pip ready"></span>
+            </div>
+            <div class="ammo-track">
+              <div id="pebble-bar"></div>
+            </div>
+          </div>
         </div>
 
         <div id="tool-flash" class="tool-slot">
@@ -143,7 +162,7 @@
       </div>
 
       <div class="controls-hint">
-        左クリック: 射撃・実行 / 右クリック長押し: スコープ覗き込み / 1〜4 or ホイール: 切替 / R: リロード / SPACE: サーモ
+        左クリック: 射撃・投擲 / 右クリック長押し: スコープ / マウス移動 or WASD: 視点移動 / 1〜4: 切替 / R: 装填 / SPACE: サーモ
       </div>
     </div>
   </div>

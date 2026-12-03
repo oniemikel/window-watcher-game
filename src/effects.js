@@ -187,7 +187,6 @@ export class EffectsSystem {
     }
   }
 
-  // FPS銃の真鍮薬莢プール
   _initCasingPool(count) {
     const geo = new THREE.CylinderGeometry(0.014, 0.014, 0.065, 8);
     const mat = new THREE.MeshStandardMaterial({
@@ -221,9 +220,71 @@ export class EffectsSystem {
     }
   }
 
-  // FPS銃撃：曳光弾トレーサー＋着弾火花・コンクリート破片＋排莢
+  // 凝視者がこちらに気づいた瞬間の不気味な黒赤瘴気＆警告衝撃波バースト
+  spawnAwakenBurst(origin) {
+    this.flashLight.position.set(origin.x, 1.8, origin.z);
+    this.flashLight.color.setHex(0xff1e42);
+    this.flashLight.distance = 18;
+    this.flashMaxIntensity = 48;
+    this.flashMaxDuration = 0.28;
+    this.flashLight.intensity = 48;
+    this.flashTimer = 0.28;
+
+    for (let i = 0; i < 2; i++) {
+      const ringGeo = new THREE.RingGeometry(0.25, 0.55, 36);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(origin.x, 0.3, origin.z);
+      this.scene.add(ring);
+      this.ripples.push({
+        mesh: ring,
+        age: -i * 0.1,
+        maxAge: 0.55,
+        maxScale: 10.5,
+      });
+    }
+
+    let smokeCount = 0;
+    for (const s of this.smokePool) {
+      if (s.active) continue;
+      s.active = true;
+      s.age = 0;
+      s.maxAge = 1.15 + Math.random() * 0.55;
+      s.startScale = 0.9;
+      s.endScale = 3.2;
+      s.maxOpacity = 0.78;
+
+      s.sprite.visible = true;
+      s.sprite.material.color.setHex(
+        smokeCount % 2 === 0 ? 0x090508 : 0xb91c1c,
+      );
+      s.sprite.material.opacity = s.maxOpacity;
+      s.sprite.position.set(
+        origin.x + (Math.random() - 0.5) * 0.6,
+        0.7 + Math.random() * 0.8,
+        origin.z + (Math.random() - 0.5) * 0.6,
+      );
+      s.sprite.scale.setScalar(s.startScale);
+
+      const ang = Math.random() * Math.PI * 2;
+      s.vel.set(
+        Math.cos(ang) * 1.6,
+        1.5 + Math.random() * 1.8,
+        Math.sin(ang) * 1.6,
+      );
+
+      smokeCount++;
+      if (smokeCount >= 14) break;
+    }
+  }
+
   spawnBulletShot(muzzlePos, hitPoint, cameraRight, hitType = "NONE") {
-    // 1. 銃口から着弾点への高速トレーサーライン
     const points = [muzzlePos.clone(), hitPoint.clone()];
     const geo = new THREE.BufferGeometry().setFromPoints(points);
     const mat = new THREE.LineBasicMaterial({
@@ -235,7 +296,6 @@ export class EffectsSystem {
     this.scene.add(line);
     this.tracers.push({ line, age: 0, maxAge: 0.14 });
 
-    // 2. 右方向への真鍮薬莢の排出
     for (const c of this.casingPool) {
       if (c.active) continue;
       c.active = true;
@@ -248,7 +308,6 @@ export class EffectsSystem {
       break;
     }
 
-    // 3. 着弾地点の瞬間閃光＆火花・コンクリート飛沫
     this.flashLight.position.set(hitPoint.x, hitPoint.y + 0.6, hitPoint.z);
     this.flashLight.color.setHex(hitType === "HEAD" ? 0xff1e42 : 0xfde047);
     this.flashLight.distance = 14;
@@ -438,7 +497,6 @@ export class EffectsSystem {
     }
   }
 
-  // 過激化した破砕エフェクト（ヘッドショット時はさらに高密度・広範囲に爆散）
   spawnShatter(origin, isAnomaly, isHeadshot = false) {
     let spawned = 0;
     const targetCount = isAnomaly ? (isHeadshot ? 72 : 52) : 16;
@@ -484,7 +542,6 @@ export class EffectsSystem {
     }
 
     if (isAnomaly) {
-      // 地面に赤い衝撃リング
       const burstGeo = new THREE.RingGeometry(0.18, 0.45, 32);
       const burstMat = new THREE.MeshBasicMaterial({
         color: isHeadshot ? 0xff1e42 : 0xf43f5e,
@@ -503,7 +560,6 @@ export class EffectsSystem {
         maxScale: isHeadshot ? 9.5 : 6.5,
       });
 
-      // 黒と深紅の異質な霧スモーク柱
       let darkSmoke = 0;
       const smokeTarget = isHeadshot ? 14 : 9;
       for (const s of this.smokePool) {
@@ -593,7 +649,6 @@ export class EffectsSystem {
       );
     }
 
-    // 曳光弾トレーサーフェード
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const tr = this.tracers[i];
       tr.age += dt;
@@ -607,7 +662,6 @@ export class EffectsSystem {
       tr.line.material.opacity = 1 - tr.age / tr.maxAge;
     }
 
-    // 回転薬莢の落下
     for (const c of this.casingPool) {
       if (!c.active) continue;
       c.life -= dt;
