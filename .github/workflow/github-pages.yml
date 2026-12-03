@@ -1,0 +1,29 @@
+name: Deploy Versioned GitHub Pages
+
+on:
+  push:
+    tags:
+      - 'v*' # v1.0.0 などのタグがプッシュされたときに実行
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ---------------------------------------------------
+      # ビルドが必要なプロジェクト（Vite, React, Unity WebGL等）の場合は
+      # ここにビルド手順を追加し、publish_dir を dist などに変更してください
+      # ---------------------------------------------------
+
+      - name: Deploy to versioned folder on gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./                  # 公開するファイルがあるディレクトリ（ビルド成果物なら ./dist など）
+          destination_dir: ${{ github.ref_name }} # タグ名（例: v1.0.0）のフォルダに出力
+          keep_files: true                 # 過去のバージョンフォルダを削除せずに残す（重要）
