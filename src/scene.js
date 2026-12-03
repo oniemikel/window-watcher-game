@@ -38,14 +38,155 @@ export class GameScene {
     this.shakeIntensity = 0;
     this.elapsed = 0;
 
+    this.recoilKick = 0;
+    this.muzzleFlashTimer = 0;
+
+    this.streetSpots = [];
+    this.lampBulbs = [];
+    this.lampCones = [];
+
     this._buildLights();
     this._buildEnvironment();
     this._buildStreetProps();
     this._buildRain();
     this._buildReticle();
     this._buildAlertMarker();
+    this._buildFirstPersonRifle();
 
     window.addEventListener("resize", () => this._onResize());
+  }
+
+  _buildFirstPersonRifle() {
+    this.weaponGroup = new THREE.Group();
+    this.weaponGroup.position.set(0.32, -0.25, -0.58);
+    this.camera.add(this.weaponGroup);
+
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      metalness: 0.82,
+      roughness: 0.28,
+    });
+    const polymerMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      metalness: 0.25,
+      roughness: 0.72,
+    });
+    const lensMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+    const receiver = new THREE.Mesh(
+      new THREE.BoxGeometry(0.068, 0.085, 0.44),
+      polymerMat,
+    );
+    receiver.position.set(0, 0, 0.04);
+    this.weaponGroup.add(receiver);
+
+    // 着脱アニメーション用マガジン
+    this.magMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.044, 0.14, 0.09),
+      metalMat,
+    );
+    this.magMesh.position.set(0, -0.09, -0.02);
+    this.magMesh.rotation.x = 0.18;
+    this.weaponGroup.add(this.magMesh);
+
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.015, 0.018, 0.56, 12),
+      metalMat,
+    );
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.018, -0.44);
+    this.weaponGroup.add(barrel);
+
+    const suppressor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.024, 0.2, 12),
+      polymerMat,
+    );
+    suppressor.rotation.x = Math.PI / 2;
+    suppressor.position.set(0, 0.018, -0.78);
+    this.weaponGroup.add(suppressor);
+
+    const scopeTube = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.022, 0.28, 12),
+      metalMat,
+    );
+    scopeTube.rotation.x = Math.PI / 2;
+    scopeTube.position.set(0, 0.075, -0.02);
+    this.weaponGroup.add(scopeTube);
+
+    const scopeLens = new THREE.Mesh(
+      new THREE.CircleGeometry(0.02, 12),
+      lensMat,
+    );
+    scopeLens.position.set(0, 0.075, 0.122);
+    this.weaponGroup.add(scopeLens);
+
+    this.muzzleAnchor = new THREE.Object3D();
+    this.muzzleAnchor.position.set(0, 0.018, -0.9);
+    this.weaponGroup.add(this.muzzleAnchor);
+
+    const flashMat = new THREE.MeshBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+    });
+    this.muzzleMesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.11, 0),
+      flashMat,
+    );
+    this.muzzleMesh.scale.set(1.2, 1.2, 2.6);
+    this.muzzleMesh.visible = false;
+    this.muzzleAnchor.add(this.muzzleMesh);
+  }
+
+  triggerWeaponRecoil() {
+    this.recoilKick = 1.0;
+    this.muzzleFlashTimer = 0.065;
+    this.muzzleMesh.visible = true;
+    this.muzzleMesh.rotation.z = Math.random() * Math.PI * 2;
+  }
+
+  getMuzzleWorldData() {
+    this.camera.updateMatrixWorld(true);
+    const muzzlePos = new THREE.Vector3();
+    this.muzzleAnchor.getWorldPosition(muzzlePos);
+
+    const right = new THREE.Vector3(1, 0, 0)
+      .applyQuaternion(this.camera.quaternion)
+      .normalize();
+    return { muzzlePos, right };
+  }
+
+  // 小石投擲の開始座標（窓辺の左手付近）を取得
+  getThrowOriginWorld() {
+    this.camera.updateMatrixWorld(true);
+    const localStart = new THREE.Vector3(-0.42, -0.28, -0.85);
+    return localStart.applyMatrix4(this.camera.matrixWorld);
+  }
+
+  raycastBullet(mouseNDC, pedestrianMeshes) {
+    this.raycaster.setFromCamera(mouseNDC, this.camera);
+
+    const pedHits = this.raycaster.intersectObjects(pedestrianMeshes, false);
+    if (pedHits.length > 0) {
+      const hit = pedHits[0];
+      return {
+        type: "PEDESTRIAN",
+        ped: hit.object.userData.ped,
+        part: hit.object.userData.part,
+        point: hit.point,
+      };
+    }
+
+    const groundHits = this.raycaster.intersectObject(this.groundPlane);
+    if (groundHits.length > 0) {
+      return {
+        type: "GROUND",
+        point: groundHits[0].point,
+      };
+    }
+
+    return null;
   }
 
   _createAsphaltTextures() {
@@ -99,22 +240,22 @@ export class GameScene {
   }
 
   _buildLights() {
-    const hemi = new THREE.HemisphereLight(0x93c5fd, 0x334155, 1.55);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x334155, 1.55);
+    this.scene.add(this.hemiLight);
 
-    const moonLight = new THREE.DirectionalLight(0xdbeafe, 1.35);
-    moonLight.position.set(-14, 26, 12);
-    moonLight.castShadow = true;
-    moonLight.shadow.mapSize.width = 2048;
-    moonLight.shadow.mapSize.height = 2048;
-    moonLight.shadow.camera.left = -40;
-    moonLight.shadow.camera.right = 40;
-    moonLight.shadow.camera.top = 24;
-    moonLight.shadow.camera.bottom = -24;
-    moonLight.shadow.camera.near = 5;
-    moonLight.shadow.camera.far = 65;
-    moonLight.shadow.bias = -0.0005;
-    this.scene.add(moonLight);
+    this.moonLight = new THREE.DirectionalLight(0xdbeafe, 1.35);
+    this.moonLight.position.set(-14, 26, 12);
+    this.moonLight.castShadow = true;
+    this.moonLight.shadow.mapSize.width = 2048;
+    this.moonLight.shadow.mapSize.height = 2048;
+    this.moonLight.shadow.camera.left = -42;
+    this.moonLight.shadow.camera.right = 42;
+    this.moonLight.shadow.camera.top = 24;
+    this.moonLight.shadow.camera.bottom = -24;
+    this.moonLight.shadow.camera.near = 5;
+    this.moonLight.shadow.camera.far = 65;
+    this.moonLight.shadow.bias = -0.0005;
+    this.scene.add(this.moonLight);
 
     const lampXs = [-21, -7, 7, 21];
     lampXs.forEach((lx) => {
@@ -127,7 +268,28 @@ export class GameScene {
       spot.distance = 36;
       this.scene.add(spot);
       this.scene.add(spot.target);
+      this.streetSpots.push(spot);
     });
+  }
+
+  setBlackout(enabled) {
+    if (enabled) {
+      this.scene.background.setHex(0x03050a);
+      this.scene.fog.color.setHex(0x03050a);
+      this.hemiLight.intensity = 0.28;
+      this.moonLight.intensity = 0.35;
+      this.streetSpots.forEach((s) => (s.intensity = 0));
+      this.lampBulbs.forEach((b) => b.material.color.setHex(0x1e293b));
+      this.lampCones.forEach((c) => (c.visible = false));
+    } else {
+      this.scene.background.setHex(0x0f172a);
+      this.scene.fog.color.setHex(0x0f172a);
+      this.hemiLight.intensity = 1.55;
+      this.moonLight.intensity = 1.35;
+      this.streetSpots.forEach((s) => (s.intensity = 190));
+      this.lampBulbs.forEach((b) => b.material.color.setHex(0xfffbeb));
+      this.lampCones.forEach((c) => (c.visible = true));
+    }
   }
 
   _buildEnvironment() {
@@ -158,7 +320,6 @@ export class GameScene {
       roughness: 0.88,
     });
 
-    // 奥側と手前側の歩道（手前側は広く奥まで伸ばして途切れを見せない）
     const farSidewalk = new THREE.Mesh(
       new THREE.BoxGeometry(110, 0.24, 15),
       sidewalkMat,
@@ -189,7 +350,6 @@ export class GameScene {
     nearCurb.position.set(0, 0.22, 6.5);
     this.scene.add(nearCurb);
 
-    // 奥側のビル群
     const bConfigs = [
       { x: -30, w: 16, h: 17 },
       { x: -12, w: 15, h: 21 },
@@ -208,7 +368,6 @@ export class GameScene {
       this._addBuildingWindows(b.x, -10.95, b.w, b.h);
     });
 
-    // 道路の白線
     const lineMat = new THREE.MeshStandardMaterial({
       color: 0x94a3b8,
       roughness: 0.6,
@@ -281,6 +440,7 @@ export class GameScene {
       );
       bulb.position.set(lx, 11.3, -6.0);
       this.scene.add(bulb);
+      this.lampBulbs.push(bulb);
 
       const lightCone = new THREE.Mesh(
         new THREE.ConeGeometry(5.5, 11.2, 24, 1, true),
@@ -288,6 +448,7 @@ export class GameScene {
       );
       lightCone.position.set(lx, 5.6, -5.8);
       this.scene.add(lightCone);
+      this.lampCones.push(lightCone);
     });
 
     [-14, 14].forEach((vx) => {
@@ -362,30 +523,51 @@ export class GameScene {
     this.reticleGroup.position.y = 0.27;
 
     const innerMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0xf87171,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.95,
     });
     this.reticleInner = new THREE.Mesh(
-      new THREE.RingGeometry(0.32, 0.42, 32),
+      new THREE.RingGeometry(0.18, 0.26, 32),
       innerMat,
     );
     this.reticleInner.rotation.x = -Math.PI / 2;
 
     const outerMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
+      color: 0xf87171,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.55,
     });
     this.reticleOuter = new THREE.Mesh(
-      new THREE.RingGeometry(0.62, 0.72, 8),
+      new THREE.RingGeometry(0.45, 0.54, 8),
       outerMat,
     );
     this.reticleOuter.rotation.x = -Math.PI / 2;
 
-    this.reticleGroup.add(this.reticleInner, this.reticleOuter);
+    const areaMat = new THREE.MeshBasicMaterial({
+      color: 0xa5f3fc,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.26,
+    });
+    this.reticleArea = new THREE.Mesh(
+      new THREE.RingGeometry(
+        CONFIG.FLASH_RADIUS - 0.16,
+        CONFIG.FLASH_RADIUS,
+        48,
+      ),
+      areaMat,
+    );
+    this.reticleArea.rotation.x = -Math.PI / 2;
+    this.reticleArea.visible = false;
+
+    this.reticleGroup.add(
+      this.reticleInner,
+      this.reticleOuter,
+      this.reticleArea,
+    );
     this.scene.add(this.reticleGroup);
   }
 
@@ -433,9 +615,32 @@ export class GameScene {
     this.alertRing.scale.set(pulse, pulse, 1);
   }
 
-  setReticleColor(hex) {
-    this.reticleInner.material.color.setHex(hex);
-    this.reticleOuter.material.color.setHex(hex);
+  setReticleTool(toolName) {
+    if (toolName === "RIFLE") {
+      this.reticleInner.material.color.setHex(0xf87171);
+      this.reticleOuter.material.color.setHex(0xf87171);
+      this.reticleInner.scale.setScalar(0.75);
+      this.reticleOuter.scale.setScalar(0.75);
+      this.reticleArea.visible = false;
+    } else if (toolName === "DROP") {
+      this.reticleInner.material.color.setHex(0x38bdf8);
+      this.reticleOuter.material.color.setHex(0x38bdf8);
+      this.reticleInner.scale.setScalar(1.2);
+      this.reticleOuter.scale.setScalar(1.2);
+      this.reticleArea.visible = false;
+    } else if (toolName === "PEBBLE") {
+      this.reticleInner.material.color.setHex(0xfacc15);
+      this.reticleOuter.material.color.setHex(0xfacc15);
+      this.reticleInner.scale.setScalar(1.0);
+      this.reticleOuter.scale.setScalar(1.0);
+      this.reticleArea.visible = false;
+    } else if (toolName === "FLASH") {
+      this.reticleInner.material.color.setHex(0xa5f3fc);
+      this.reticleOuter.material.color.setHex(0xa5f3fc);
+      this.reticleInner.scale.setScalar(1.0);
+      this.reticleOuter.scale.setScalar(1.0);
+      this.reticleArea.visible = true;
+    }
   }
 
   raycastGround(mouseNDC) {
@@ -454,20 +659,32 @@ export class GameScene {
     this.shakeTimer = duration;
   }
 
-  update(dt, mouseNDC, isZooming) {
+  update(
+    dt,
+    mouseNDC,
+    panOffset,
+    isZooming,
+    currentTool = "RIFLE",
+    isReloading = false,
+    reloadProgress = 0,
+  ) {
     this.elapsed += dt;
     this.reticleOuter.rotation.z += dt * 1.8;
 
     const targetFov = isZooming ? CONFIG.FOV_ZOOM : CONFIG.FOV_NORMAL;
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 11);
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 12);
     this.camera.updateProjectionMatrix();
 
-    const targetCamX = CONFIG.CAMERA_POS.x + mouseNDC.x * 6.5;
-    const targetCamY = CONFIG.CAMERA_POS.y + mouseNDC.y * 1.2;
+    // しっかり見渡せるダイナミックな視点移動（マウス＋WASDパン併用）
+    const viewX = THREE.MathUtils.clamp(mouseNDC.x + panOffset.x, -1.6, 1.6);
+    const viewY = THREE.MathUtils.clamp(mouseNDC.y + panOffset.y, -1.3, 1.3);
+
+    const targetCamX = CONFIG.CAMERA_POS.x + viewX * 9.5;
+    const targetCamY = CONFIG.CAMERA_POS.y + viewY * 1.8;
     this.camera.position.x +=
-      (targetCamX - this.camera.position.x) * Math.min(1, dt * 6);
+      (targetCamX - this.camera.position.x) * Math.min(1, dt * 8.5);
     this.camera.position.y +=
-      (targetCamY - this.camera.position.y) * Math.min(1, dt * 6);
+      (targetCamY - this.camera.position.y) * Math.min(1, dt * 8.5);
 
     if (this.shakeTimer > 0) {
       this.shakeTimer -= dt;
@@ -475,9 +692,50 @@ export class GameScene {
       this.camera.position.y += (Math.random() - 0.5) * this.shakeIntensity;
     }
 
-    const lookX = CONFIG.CAMERA_LOOK.x + mouseNDC.x * 11.5;
-    const lookZ = CONFIG.CAMERA_LOOK.z - mouseNDC.y * 3.8;
+    const lookX = CONFIG.CAMERA_LOOK.x + viewX * 19.5;
+    const lookZ = CONFIG.CAMERA_LOOK.z - viewY * 9.5;
     this.camera.lookAt(lookX, CONFIG.CAMERA_LOOK.y, lookZ);
+
+    // 一人称ライフルモデル（リロード傾けモーション＋発砲リコイル）
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer -= dt;
+      if (this.muzzleFlashTimer <= 0) {
+        this.muzzleMesh.visible = false;
+      }
+    }
+    this.recoilKick = Math.max(0, this.recoilKick - dt * 6.5);
+
+    const showRifle = currentTool === "RIFLE" && !isZooming;
+    this.weaponGroup.visible = showRifle;
+    if (showRifle) {
+      const swayX = Math.sin(this.elapsed * 2.1) * 0.004 - mouseNDC.x * 0.04;
+      const swayY = Math.cos(this.elapsed * 4.2) * 0.003 - mouseNDC.y * 0.03;
+
+      if (isReloading) {
+        // 銃を傾けてマガジンを抜き差しする3Dリロードアクション
+        const tilt = Math.sin(reloadProgress * Math.PI);
+        const magDrop = Math.sin(reloadProgress * Math.PI);
+        this.weaponGroup.position.set(
+          0.26 + swayX,
+          -0.31 - tilt * 0.05 + swayY,
+          -0.52,
+        );
+        this.weaponGroup.rotation.set(0.25 * tilt, 0.22 * tilt, 0.58 * tilt);
+        this.magMesh.position.y = -0.09 - magDrop * 0.14;
+      } else {
+        this.weaponGroup.position.set(
+          0.32 + swayX,
+          -0.25 + swayY + this.recoilKick * 0.03,
+          -0.58 + this.recoilKick * 0.14,
+        );
+        this.weaponGroup.rotation.set(
+          this.recoilKick * 0.22,
+          -mouseNDC.x * 0.08,
+          0,
+        );
+        this.magMesh.position.y = -0.09;
+      }
+    }
 
     const posAttr = this.rain.geometry.attributes.position;
     for (let i = 0; i < posAttr.count; i += 2) {

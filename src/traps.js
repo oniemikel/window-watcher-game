@@ -2,160 +2,223 @@ import * as THREE from "three";
 import { CONFIG } from "./config.js";
 
 export class TrapManager {
-  constructor(scene, sound, onImpact) {
+  constructor(scene, sound, onImpact, onPebbleLanded) {
     this.scene = scene;
     this.sound = sound;
     this.onImpact = onImpact;
-    this.activeTraps = [];
+    this.onPebbleLanded = onPebbleLanded;
+    this.activeDrops = [];
+    this.activePebbles = [];
 
-    // 共有マテリアル＆ジオメトリで軽量化
-    this.bodyMat = new THREE.MeshStandardMaterial({
+    this.unitMat = new THREE.MeshStandardMaterial({
       color: 0x94a3b8,
-      roughness: 0.38,
-      metalness: 0.65,
+      roughness: 0.45,
+      metalness: 0.55,
     });
-    this.darkMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.6,
-      metalness: 0.4,
-    });
-    this.trailMat = new THREE.MeshBasicMaterial({
-      color: 0xe2e8f0,
-      transparent: true,
-      opacity: 0.35,
+    this.fanMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    this.pebbleMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0x854d0e,
+      roughness: 0.4,
     });
   }
 
-  _createAcUnitMesh() {
+  _createACUnitMesh() {
     const group = new THREE.Group();
 
-    // 室外機本体
     const body = new THREE.Mesh(
-      new THREE.BoxGeometry(1.3, 0.92, 0.72),
-      this.bodyMat,
+      new THREE.BoxGeometry(1.15, 0.78, 0.52),
+      this.unitMat,
     );
     body.castShadow = true;
     group.add(body);
 
-    // 大型ファンカバー
-    const fanGrill = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.32, 0.32, 0.06, 16),
-      this.darkMat,
+    const grill = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26, 0.26, 0.04, 16),
+      this.fanMat,
     );
-    fanGrill.rotation.x = Math.PI / 2;
-    fanGrill.position.set(-0.22, 0, 0.36);
-    group.add(fanGrill);
-
-    // 放熱ルーバーパネル
-    const panel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.72, 0.05),
-      this.darkMat,
-    );
-    panel.position.set(0.36, 0, 0.36);
-    group.add(panel);
-
-    // 落下中の風切りストリーク（3本の空気抵抗ライン）
-    const trailGeo = new THREE.BoxGeometry(0.03, 3.6, 0.03);
-    const offsets = [
-      [-0.6, 2.1, -0.3],
-      [0.6, 2.3, 0.3],
-      [0.0, 2.5, -0.35],
-    ];
-    offsets.forEach(([ox, oy, oz]) => {
-      const trail = new THREE.Mesh(trailGeo, this.trailMat);
-      trail.position.set(ox, oy, oz);
-      group.add(trail);
-    });
+    grill.rotation.x = Math.PI / 2;
+    grill.position.set(-0.2, 0, 0.26);
+    group.add(grill);
 
     return group;
   }
 
-  dropAt(point) {
+  dropAt(targetPoint) {
+    const mesh = this._createACUnitMesh();
+    const startY = 17.5;
+    mesh.position.set(targetPoint.x, startY, targetPoint.z);
+    this.scene.add(mesh);
+
+    const ringGeo = new THREE.RingGeometry(0.1, CONFIG.TRAP_RADIUS, 32);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.55,
+    });
+    const warningRing = new THREE.Mesh(ringGeo, ringMat);
+    warningRing.rotation.x = -Math.PI / 2;
+    warningRing.position.set(targetPoint.x, 0.26, targetPoint.z);
+    this.scene.add(warningRing);
+
     this.sound.playDropWhistle();
 
-    const unit = this._createAcUnitMesh();
-    unit.position.set(point.x, 22, point.z);
-    unit.rotation.y = Math.random() * Math.PI * 2;
-    this.scene.add(unit);
-
-    // 外周の着弾範囲リング
-    const outerRing = new THREE.Mesh(
-      new THREE.RingGeometry(CONFIG.TRAP_RADIUS - 0.14, CONFIG.TRAP_RADIUS, 36),
-      new THREE.MeshBasicMaterial({
-        color: 0xef4444,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.9,
-      }),
-    );
-    outerRing.rotation.x = -Math.PI / 2;
-    outerRing.position.set(point.x, 0.265, point.z);
-    this.scene.add(outerRing);
-
-    // 着弾タイミングに合わせて中心へ収束するカウントダウンリング
-    const innerRing = new THREE.Mesh(
-      new THREE.RingGeometry(CONFIG.TRAP_RADIUS - 0.08, CONFIG.TRAP_RADIUS, 36),
-      new THREE.MeshBasicMaterial({
-        color: 0xfca5a5,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.75,
-      }),
-    );
-    innerRing.rotation.x = -Math.PI / 2;
-    innerRing.position.set(point.x, 0.27, point.z);
-    this.scene.add(innerRing);
-
-    this.activeTraps.push({
-      unit,
-      outerRing,
-      innerRing,
-      target: point.clone(),
+    this.activeDrops.push({
+      mesh,
+      warningRing,
+      target: targetPoint.clone(),
+      startY,
       elapsed: 0,
+      rotSpeed: new THREE.Vector3(
+        (Math.random() - 0.5) * 5,
+        (Math.random() - 0.5) * 4,
+        (Math.random() - 0.5) * 5,
+      ),
+    });
+  }
+
+  // 窓辺（startPoint）からターゲット地点（targetPoint）へ放物線で小石を投げる
+  throwPebbleAt(startPoint, targetPoint) {
+    const mesh = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.11, 0),
+      this.pebbleMat,
+    );
+    mesh.position.copy(startPoint);
+    this.scene.add(mesh);
+
+    // 飛行軌跡のトレイルライン
+    const trailPoints = [startPoint.clone(), startPoint.clone()];
+    const trailGeo = new THREE.BufferGeometry().setFromPoints(trailPoints);
+    const trailMat = new THREE.LineBasicMaterial({
+      color: 0xfef08a,
+      transparent: true,
+      opacity: 0.75,
+    });
+    const trail = new THREE.Line(trailGeo, trailMat);
+    this.scene.add(trail);
+
+    this.sound.playPebbleThrow();
+
+    const dist = startPoint.distanceTo(targetPoint);
+    const arcHeight = Math.max(2.6, dist * 0.14);
+
+    this.activePebbles.push({
+      mesh,
+      trail,
+      trailHistory: [startPoint.clone()],
+      start: startPoint.clone(),
+      target: targetPoint.clone(),
+      arcHeight,
+      elapsed: 0,
+      landed: false,
+      bounceTimer: 0,
     });
   }
 
   update(dt) {
-    for (let i = this.activeTraps.length - 1; i >= 0; i--) {
-      const t = this.activeTraps[i];
-      t.elapsed += dt;
-      const progress = Math.min(1, t.elapsed / CONFIG.TRAP_DELAY);
+    // 1. 落下トラップ更新
+    for (let i = this.activeDrops.length - 1; i >= 0; i--) {
+      const d = this.activeDrops[i];
+      d.elapsed += dt;
+      const t = Math.min(1, d.elapsed / CONFIG.TRAP_DELAY);
+      const eased = t * t;
 
-      // 重力加速落下
-      const eased = progress * progress;
-      t.unit.position.y = 22 * (1 - eased) + 0.46;
-      t.unit.rotation.z = progress * 0.55;
-      t.unit.rotation.x = progress * 0.25;
+      d.mesh.position.y = d.startY * (1 - eased) + 0.35 * eased;
+      d.mesh.rotation.x += d.rotSpeed.x * dt;
+      d.mesh.rotation.y += d.rotSpeed.y * dt;
+      d.mesh.rotation.z += d.rotSpeed.z * dt;
 
-      // 内側リングが中心へ収束して着弾の瞬間を伝える
-      const shrink = Math.max(0.05, 1 - progress);
-      t.innerRing.scale.set(shrink, shrink, 1);
-      t.outerRing.material.opacity =
-        0.5 + Math.sin(progress * Math.PI * 8) * 0.35;
+      d.warningRing.scale.setScalar(1 - t * 0.5);
+      d.warningRing.material.opacity = 0.25 + t * 0.65;
 
-      if (progress >= 1) {
-        this.scene.remove(t.unit);
-        this.scene.remove(t.outerRing);
-        this.scene.remove(t.innerRing);
-        t.outerRing.geometry.dispose();
-        t.outerRing.material.dispose();
-        t.innerRing.geometry.dispose();
-        t.innerRing.material.dispose();
-        this.activeTraps.splice(i, 1);
+      if (t >= 1) {
+        this.scene.remove(d.mesh);
+        this.scene.remove(d.warningRing);
+        d.warningRing.geometry.dispose();
+        d.warningRing.material.dispose();
+        this.activeDrops.splice(i, 1);
 
         if (this.onImpact) {
-          this.onImpact(t.target);
+          this.onImpact(d.target);
+        }
+      }
+    }
+
+    // 2. 投擲小石の放物線飛行＆着弾バウンド更新
+    for (let i = this.activePebbles.length - 1; i >= 0; i--) {
+      const pb = this.activePebbles[i];
+
+      if (!pb.landed) {
+        pb.elapsed += dt;
+        const t = Math.min(1, pb.elapsed / CONFIG.PEBBLE_FLIGHT_TIME);
+
+        // 線形補間 ＋ 放物線アーク
+        pb.mesh.position.lerpVectors(pb.start, pb.target, t);
+        pb.mesh.position.y += 4 * pb.arcHeight * t * (1 - t);
+        pb.mesh.rotation.x += 18 * dt;
+        pb.mesh.rotation.z += 14 * dt;
+
+        // 飛行軌跡更新
+        pb.trailHistory.push(pb.mesh.position.clone());
+        if (pb.trailHistory.length > 10) pb.trailHistory.shift();
+        pb.trail.geometry.setFromPoints(pb.trailHistory);
+
+        if (t >= 1) {
+          pb.landed = true;
+          pb.bounceTimer = 0;
+          pb.mesh.position.set(pb.target.x, 0.3, pb.target.z);
+          this.scene.remove(pb.trail);
+          pb.trail.geometry.dispose();
+          pb.trail.material.dispose();
+          pb.trail = null;
+
+          // 着弾した瞬間に初めて音・波紋・歩行者の気付きを発動！
+          this.sound.playPebbleImpact();
+          if (this.onPebbleLanded) {
+            this.onPebbleLanded(pb.target);
+          }
+        }
+      } else {
+        // 着弾後の小さな跳ね返り＆フェードアウト
+        pb.bounceTimer += dt;
+        const bt = pb.bounceTimer;
+        if (bt < 0.35) {
+          const hop =
+            Math.abs(Math.sin((bt / 0.35) * Math.PI * 2)) * (0.35 - bt) * 1.4;
+          pb.mesh.position.y = 0.3 + hop;
+        } else {
+          pb.mesh.position.y = 0.3;
+        }
+        pb.mesh.scale.setScalar(Math.max(0.01, 1 - bt / 0.9));
+
+        if (bt >= 0.9) {
+          this.scene.remove(pb.mesh);
+          pb.mesh.geometry.dispose();
+          this.activePebbles.splice(i, 1);
         }
       }
     }
   }
 
   reset() {
-    for (const t of this.activeTraps) {
-      this.scene.remove(t.unit);
-      this.scene.remove(t.outerRing);
-      this.scene.remove(t.innerRing);
+    for (const d of this.activeDrops) {
+      this.scene.remove(d.mesh);
+      this.scene.remove(d.warningRing);
+      d.warningRing.geometry.dispose();
+      d.warningRing.material.dispose();
     }
-    this.activeTraps = [];
+    this.activeDrops = [];
+
+    for (const pb of this.activePebbles) {
+      this.scene.remove(pb.mesh);
+      pb.mesh.geometry.dispose();
+      if (pb.trail) {
+        this.scene.remove(pb.trail);
+        pb.trail.geometry.dispose();
+        pb.trail.material.dispose();
+      }
+    }
+    this.activePebbles = [];
   }
 }

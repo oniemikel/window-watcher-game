@@ -6,31 +6,48 @@ export const CONFIG = {
   ANOMALY_RATIO: 0.42,
   PERSON_SCALE: 0.78,
 
-  // スコア配分
+  // スコア＆コンボ配分
   SCORE_ANOMALY: 150,
+  SCORE_HEADSHOT_BONUS: 120,
+  SCORE_MULTI_KILL_BONUS: 200,
   SCORE_CIVILIAN_PENALTY: -100,
+  COMBO_STEP: 0.25,
 
-  // 落下トラップ設定
+  // [1] FPS狙撃銃設定
+  RIFLE_MAG_SIZE: 6,
+  RIFLE_FIRE_COOLDOWN: 0.28,
+  RIFLE_RELOAD_TIME: 1.5,
+
+  // [2] 落下トラップ設定（範囲制圧ストック）
+  MAX_AMMO: 2,
+  AMMO_RECHARGE_TIME: 3.1,
   TRAP_DELAY: 0.85,
-  TRAP_RADIUS: 2.2,
+  TRAP_RADIUS: 2.35,
   PANIC_RADIUS: 8.5,
 
-  // 小石誘導設定
+  // [3] 小石投擲設定（ストック制＋放物線投擲）
+  MAX_PEBBLES: 3,
+  PEBBLE_RECHARGE_TIME: 4.5,
+  PEBBLE_FLIGHT_TIME: 0.62,
   PEBBLE_RADIUS: 7.0,
-  PEBBLE_COOLDOWN: 0.55,
+
+  // [4] 閃光弾設定（切り札ガジェット）
+  FLASH_RADIUS: 9.5,
+  FLASH_COOLDOWN: 11.0,
+  FLASH_STUN_DURATION: 4.8,
 
   // サーモレンズ設定
   THERMO_DRAIN_RATE: 32,
   THERMO_RECHARGE_RATE: 22,
 
-  // カメラ設定（斜めから横の広がりを見渡すワイド画角）
+  // カメラ設定
   CAMERA_POS: { x: 0, y: 14.5, z: 24.5 },
   CAMERA_LOOK: { x: 0, y: 0.4, z: -2.0 },
   FOV_NORMAL: 56,
-  FOV_ZOOM: 20,
-  HITSTOP_DURATION: 0.055,
+  FOV_ZOOM: 17,
+  HITSTOP_DURATION: 0.06,
 
-  // 壁登りホラー設定（手前歩道の奥側ライン・狙いやすい位置）
+  // 壁登りホラー設定
   WALL_Z: 13.5,
   BREACH_HEIGHT: 14.2,
 };

@@ -1,5 +1,19 @@
 export const ANOMALY_TYPES = [
   {
+    id: "INFECTOR",
+    name: "感染の擬態者",
+    detail: "周囲の一般人に接触して異変へすり替えようとしていた",
+    hasShadow: true,
+    headBackward: false,
+    noLimbSwing: false,
+    coldThermo: false,
+    ignorePebble: false,
+    twitching: false,
+    crawler: false,
+    climber: false,
+    infector: true,
+  },
+  {
     id: "TWITCHER",
     name: "関節痙攣",
     detail: "歩行中に首と体が不気味に折れ曲がっていた",
@@ -11,6 +25,7 @@ export const ANOMALY_TYPES = [
     twitching: true,
     crawler: false,
     climber: false,
+    infector: false,
   },
   {
     id: "CRAWLER",
@@ -24,6 +39,7 @@ export const ANOMALY_TYPES = [
     twitching: false,
     crawler: true,
     climber: false,
+    infector: false,
   },
   {
     id: "CLIMBER",
@@ -37,6 +53,7 @@ export const ANOMALY_TYPES = [
     twitching: false,
     crawler: false,
     climber: true,
+    infector: false,
   },
   {
     id: "NO_SHADOW",
@@ -50,6 +67,7 @@ export const ANOMALY_TYPES = [
     twitching: false,
     crawler: false,
     climber: false,
+    infector: false,
   },
   {
     id: "BACKWARD_HEAD",
@@ -63,6 +81,7 @@ export const ANOMALY_TYPES = [
     twitching: false,
     crawler: false,
     climber: false,
+    infector: false,
   },
   {
     id: "GLIDE_WALK",
@@ -76,6 +95,7 @@ export const ANOMALY_TYPES = [
     twitching: false,
     crawler: false,
     climber: false,
+    infector: false,
   },
   {
     id: "COLD_BODY",
@@ -89,6 +109,7 @@ export const ANOMALY_TYPES = [
     twitching: false,
     crawler: false,
     climber: false,
+    infector: false,
   },
   {
     id: "STONE_DEAF",
@@ -102,10 +123,14 @@ export const ANOMALY_TYPES = [
     twitching: false,
     crawler: false,
     climber: false,
+    infector: false,
   },
 ];
 
-export function pickRandomAnomaly() {
-  const idx = Math.floor(Math.random() * ANOMALY_TYPES.length);
-  return ANOMALY_TYPES[idx];
+export function pickRandomAnomaly(excludeClimber = false) {
+  const pool = excludeClimber
+    ? ANOMALY_TYPES.filter((a) => !a.climber && !a.infector)
+    : ANOMALY_TYPES;
+  const idx = Math.floor(Math.random() * pool.length);
+  return pool[idx];
 }
